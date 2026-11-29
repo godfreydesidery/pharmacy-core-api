@@ -360,8 +360,9 @@ public class ProviderRouter {
                 m.setPassword(secret.get("password"));
               }
               // Always encrypted (INT-2): implicit TLS on 465, STARTTLS required elsewhere. A
-              // "tls": "false" saved before is ignored.
-              m.getJavaMailProperties().putAll(SmtpRules.connection(port, authenticate));
+              // "tls": "false" saved before is ignored. Only a local/sim mail catcher with no
+              // login is reached in plain text (QA-WORLD-3).
+              m.getJavaMailProperties().putAll(smtpRules.connectionTo(host, port, authenticate));
               return m;
             });
     return (to, subject, html, text) -> {

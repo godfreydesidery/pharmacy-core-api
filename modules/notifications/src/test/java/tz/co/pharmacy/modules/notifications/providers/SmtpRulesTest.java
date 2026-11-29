@@ -77,4 +77,35 @@ class SmtpRulesTest {
     assertThat(SmtpRules.connection(587, false).getProperty("mail.smtp.ssl.checkserveridentity"))
         .isEqualTo("true");
   }
+
+  @Test
+  @DisplayName(
+      "QA-WORLD-3: a local/sim mail catcher without a login is reached in plain text, nothing else")
+  void plaintextCatcher() {
+    SmtpRules local =
+        new SmtpRules(host -> Optional.empty(), List.of("localhost"), List.of("localhost"), true);
+    Properties plain = local.connectionTo("localhost", 1025, false);
+    assertThat(plain.getProperty("mail.smtp.starttls.enable")).isEqualTo("false");
+    assertThat(plain.getProperty("mail.smtp.starttls.required")).isNull();
+    assertThat(local.check("localhost", 1025)).isEmpty();
+    // With a login (a password would cross), or another host: encrypted as always.
+    assertThat(
+            local.connectionTo("localhost", 1025, true).getProperty("mail.smtp.starttls.required"))
+        .isEqualTo("true");
+    assertThat(
+            local
+                .connectionTo("smtp.example.com", 587, false)
+                .getProperty("mail.smtp.starttls.required"))
+        .isEqualTo("true");
+    // Outside the local and sim profiles the setting stops the start; it must be an allowed host.
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () ->
+                new SmtpRules(
+                    host -> Optional.empty(), List.of("localhost"), List.of("localhost"), false))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("local and sim profiles only");
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> new SmtpRules(host -> Optional.empty(), List.of(), List.of("localhost"), true))
+        .isInstanceOf(IllegalStateException.class);
+  }
 }
