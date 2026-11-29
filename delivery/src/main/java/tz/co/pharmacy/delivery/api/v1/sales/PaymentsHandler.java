@@ -135,7 +135,12 @@ public class PaymentsHandler {
   @Idempotent
   @PostMapping("/vouchers/{uid}/void")
   @Access(scope = AccessScope.TENANT_OPTIONAL_BRANCH, permission = "sales.refund")
-  public ApiResponse<VoucherView> voidVoucher(@PathVariable UUID uid) {
-    return ApiResponse.ok(vouchers.voidVoucher(uid), "Voucher voided");
+  public ApiResponse<VoucherView> voidVoucher(
+      @PathVariable UUID uid, @RequestBody(required = false) VoidRequest body) {
+    return ApiResponse.ok(
+        vouchers.voidVoucher(uid, body == null ? null : body.reason()), "Voucher voided");
   }
+
+  /** {@code reason}: why the voucher is voided (required). */
+  public record VoidRequest(String reason) {}
 }

@@ -36,7 +36,7 @@ public class KeyHandler {
   /** Starts the re-seal in the background; 409 {@code reseal_running} when it already runs. */
   @PostMapping("/reseal")
   @ResponseStatus(HttpStatus.ACCEPTED)
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<KeyRotation.Status> reseal() {
     if (!rotation.start()) {
       throw Refusal.conflict(

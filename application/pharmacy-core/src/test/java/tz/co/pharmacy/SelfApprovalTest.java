@@ -61,7 +61,7 @@ class SelfApprovalTest extends IntegrationTest {
   private Response approve(Api asker, String login, String password) {
     return asker.post(
         "/api/v1/approvals",
-        "{\"action\":\"VOUCHER\",\"amount\":80000,\"login\":\"%s\",\"password\":\"%s\"}"
+        "{\"action\":\"VOUCHER\",\"amount\":80000,\"reference\":\"Asha\",\"login\":\"%s\",\"password\":\"%s\"}"
             .formatted(login, password));
   }
 
@@ -160,8 +160,9 @@ class SelfApprovalTest extends IntegrationTest {
         owner
             .post(
                 "/api/v1/approvals",
-                "{\"action\":\"%s\",\"amount\":300,\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
-                    .formatted(refused.string("$.action"), ownerEmail))
+                "{\"action\":\"%s\",\"amount\":300,\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
+                    .formatted(
+                        refused.string("$.action"), refused.string("$.reference"), ownerEmail))
             .expect(201)
             .string("$.data.token");
     // The owner who approved their own destruction is not its witness: one must be named.
@@ -174,8 +175,9 @@ class SelfApprovalTest extends IntegrationTest {
         owner
             .post(
                 "/api/v1/approvals",
-                "{\"action\":\"%s\",\"amount\":300,\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
-                    .formatted(refused.string("$.action"), ownerEmail))
+                "{\"action\":\"%s\",\"amount\":300,\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
+                    .formatted(
+                        refused.string("$.action"), refused.string("$.reference"), ownerEmail))
             .expect(201)
             .string("$.data.token");
     Response destroyed =

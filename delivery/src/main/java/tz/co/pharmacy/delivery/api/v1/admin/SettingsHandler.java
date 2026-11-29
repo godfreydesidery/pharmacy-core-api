@@ -52,7 +52,7 @@ public class SettingsHandler {
    * in {@code If-Match}.
    */
   @PutMapping
-  @Access(scope = AccessScope.TENANT, permission = Permissions.SETTINGS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.SETTINGS_MANAGE, stepUp = true)
   @org.springframework.transaction.annotation.Transactional
   public ApiResponse<SettingsView> change(
       @org.springframework.web.bind.annotation.RequestHeader(

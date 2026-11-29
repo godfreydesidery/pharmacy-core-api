@@ -215,7 +215,14 @@ class SaleServiceImpl implements SaleService {
       if (max != null && discountPercent.compareTo(max) > 0) {
         // FRD-8: deeper than the pharmacy's maximum, a manager approves it; the approval's amount
         // is the discount percent it covers (up to).
-        approvals.require(ApprovalActions.DEEP_DISCOUNT, discountPercent, number);
+        // The approval is bound to its reference (QA-APPR-1): the checkout's idempotency key, which
+        // stays the same when the till sends the sale again with the approval (the sale number
+        // may not).
+        String key = command.idempotencyKey();
+        approvals.require(
+            ApprovalActions.DEEP_DISCOUNT,
+            discountPercent,
+            key == null || key.isBlank() ? "Sale discount" : "Sale " + key.trim());
       }
     }
     PrescriptionDetails prescription = command.prescription();
@@ -347,6 +354,20 @@ class SaleServiceImpl implements SaleService {
                 : tillRate(currency, payment.exchangeRate(), today);
       } catch (Refusal refusal) {
         throw refusal.about(field + "." + (refusal.field() == null ? "currency" : refusal.field()));
+      }
+      if (currencies
+              .round(payment.amount(), currency)
+              .subtract(payment.amount())
+              .abs()
+              .compareTo(FLOATING_NOISE)
+          > 0) {
+        // ISO 4217 (QA-SALES-2): an amount finer than the currency's smallest unit (999.995 TZS)
+        // is refused, not rounded behind the cashier's back. A browser's floating-point noise
+        // (179.65999999999997) is still read as the amount it stands for.
+        throw Refusal.invalid(
+            "invalid_amount_precision",
+            field + ".amount has more decimals than " + currency + " allows.",
+            field + ".amount");
       }
       tenders.add(
           tz.co.pharmacy.modules.sales.domain.Tender.line(
@@ -1203,6 +1224,9 @@ class SaleServiceImpl implements SaleService {
 
   /** How far a rate the till sends may be from the recorded one (it may have been read earlier). */
   static final BigDecimal RATE_TOLERANCE = new BigDecimal("0.02");
+
+  /** Less than this past the currency's smallest unit is a client's floating-point noise. */
+  static final BigDecimal FLOATING_NOISE = new BigDecimal("0.000001");
 
   /**
    * The rate a foreign tender is valued at: always the pharmacy's recorded rate for the day, so a

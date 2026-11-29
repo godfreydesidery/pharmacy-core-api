@@ -133,7 +133,7 @@ public class AccessInterceptor implements HandlerInterceptor {
       if (!recent) {
         throw Refusal.forbidden(
             "reauthentication_required",
-            "Confirm your password to make this change to your account.");
+            "Confirm your password (and code) to make this change: it needs a recent sign-in.");
       }
     }
     for (String required : access.allOf()) {

@@ -314,6 +314,15 @@ class TenantDataService implements TenantData {
         + "\"";
   }
 
+  /**
+   * A voucher's code spends it, so it leaves masked to its last four characters, as in the
+   * voucher.issued event (QA-PRIV-1): the export names the voucher without carrying its value.
+   */
+  private static String maskedVoucherCode() {
+    return "case when \"code\" is null then null when length(\"code\") <= 4 then '••••' else"
+        + " '••••' || right(\"code\", 4) end as \"code\"";
+  }
+
   /** schema.table of every table with a tenant_uid; quoted names come from the catalogue. */
   private List<String> tables() {
     return jdbc.query(TENANT_TABLES, (rs, i) -> rs.getString(1) + "." + rs.getString(2));
@@ -332,10 +341,15 @@ class TenantDataService implements TenantData {
                   name[0],
                   name[1]);
           boolean messages = "notifications".equals(name[0]) && "messages".equals(name[1]);
+          boolean vouchers = "sales".equals(name[0]) && "vouchers".equals(name[1]);
           List<String> kept =
               columns.stream()
                   .filter(c -> !SECRET.matcher(c).matches())
-                  .map(c -> messages && MESSAGE_TEXT.contains(c) ? maskedText(c) : '"' + c + '"')
+                  .map(
+                      c ->
+                          messages && MESSAGE_TEXT.contains(c)
+                              ? maskedText(c)
+                              : vouchers && "code".equals(c) ? maskedVoucherCode() : '"' + c + '"')
                   .toList();
           return new Query(
               String.join(", ", kept),

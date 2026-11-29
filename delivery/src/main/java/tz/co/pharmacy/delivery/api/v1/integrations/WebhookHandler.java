@@ -59,13 +59,13 @@ public class WebhookHandler {
   /** The response carries the webhook's signing secret: the only time it is shown. */
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.TENANT, permission = "integrations.manage")
+  @Access(scope = AccessScope.TENANT, permission = "integrations.manage", stepUp = true)
   public ApiResponse<WebhookView> create(@RequestBody WebhookRequest body) {
     return ApiResponse.created(webhooks.create(body.toCommand()), "Webhook created");
   }
 
   @PutMapping("/{webhookUid}")
-  @Access(scope = AccessScope.TENANT, permission = "integrations.manage")
+  @Access(scope = AccessScope.TENANT, permission = "integrations.manage", stepUp = true)
   public ApiResponse<WebhookView> change(
       @PathVariable UUID webhookUid, @RequestBody WebhookRequest body) {
     return ApiResponse.ok(webhooks.change(webhookUid, body.toCommand()), "Webhook changed");
@@ -76,13 +76,13 @@ public class WebhookHandler {
    * signing for 24 hours ({@code previousSecretUntil}).
    */
   @PostMapping("/{webhookUid}/rotate-secret")
-  @Access(scope = AccessScope.TENANT, permission = "integrations.manage")
+  @Access(scope = AccessScope.TENANT, permission = "integrations.manage", stepUp = true)
   public ApiResponse<WebhookView> rotateSecret(@PathVariable UUID webhookUid) {
     return ApiResponse.ok(webhooks.rotateSecret(webhookUid), "Webhook secret rotated");
   }
 
   @DeleteMapping("/{webhookUid}")
-  @Access(scope = AccessScope.TENANT, permission = "integrations.manage")
+  @Access(scope = AccessScope.TENANT, permission = "integrations.manage", stepUp = true)
   public ApiResponse<Void> delete(@PathVariable UUID webhookUid) {
     webhooks.delete(webhookUid);
     return ApiResponse.ok("Webhook deleted");

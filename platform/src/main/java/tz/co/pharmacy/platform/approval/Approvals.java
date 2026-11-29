@@ -114,16 +114,22 @@ public class Approvals {
                   + ").")
           .with("action", action)
           .with("amount", value)
+          .with("reference", reference)
           .with("selfApproval", selfApprovalAllowed());
     }
     UUID requester = ExecutionContext.actor().uid();
+    UUID branch = ExecutionContext.branchUid().orElse(null);
     List<Map<String, Object>> used = List.of();
     // A request may carry several approvals (one per action it needs); use the one for this.
     for (String token : tokens) {
       used =
           jdbc.queryForList(
+              // QA-APPR-1: the approval is used only for what it was given for: the same action,
+              // reference (sale, document or holder) and branch, by the same person, up to the
+              // amount approved, once, before it expires.
               "update platform.approvals set used_at = ?, used_reference = ?"
                   + " where token_hash = ? and action = ? and amount >= ? and requested_by_uid = ?"
+                  + " and reference is not distinct from ? and branch_uid is not distinct from ?"
                   + " and used_at is null and expires_at > ?"
                   + " returning approved_by_uid, approved_by_name, self_approved",
               Timestamp.from(clock.instant()),
@@ -132,6 +138,8 @@ public class Approvals {
               action,
               value,
               requester,
+              reference,
+              branch,
               Timestamp.from(clock.instant()));
       if (!used.isEmpty()) {
         break;
@@ -158,13 +166,16 @@ public class Approvals {
                     + ").")
             .with("action", action)
             .with("amount", value)
+            .with("reference", reference)
             .with("selfApproval", selfApprovalAllowed());
       }
       throw Refusal.forbidden(
               "approval_invalid",
-              "That approval does not match this action, has expired or was used; ask again.")
+              "That approval was given for another request, branch or amount, has expired or was"
+                  + " used; ask again.")
           .with("action", action)
-          .with("amount", value);
+          .with("amount", value)
+          .with("reference", reference);
     }
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("action", action);

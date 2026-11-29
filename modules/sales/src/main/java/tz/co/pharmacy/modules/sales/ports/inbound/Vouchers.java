@@ -19,7 +19,14 @@ public interface Vouchers {
   Page<VoucherView> list(PageQuery query);
 
   /** Voids an unspent voucher (refunded or lost); its balance stays as a liability to clear. */
-  VoucherView voidVoucher(UUID uid);
+  /**
+   * Voids a voucher (QA-FIN-2): {@code reason} is required (422 reason_required); a voucher of
+   * another branch is not found (404 voucher_not_found); one that still holds money needs a
+   * manager's approval (403 approval_required, action VOUCHER_VOID) and its balance leaves the
+   * books' vouchers outstanding (event voucher.voided). 422 voucher_not_active when it is no longer
+   * active.
+   */
+  VoucherView voidVoucher(UUID uid, String reason);
 
   record IssueVoucherCommand(
       String code,

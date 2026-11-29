@@ -108,13 +108,48 @@ class VouchersImpl implements Vouchers {
 
   @Override
   @Transactional
-  public VoucherView voidVoucher(UUID uid) {
+  public VoucherView voidVoucher(UUID uid, String reason) {
+    String why = Checks.optionalText(reason, "reason", 500);
+    if (why == null) {
+      throw Refusal.invalid(
+          "reason_required", "Say why the voucher is voided (a reason is required).", "reason");
+    }
     Voucher voucher =
-        vouchers.findAll().stream()
-            .filter(v -> v.getUid().equals(uid))
-            .findFirst()
+        vouchers
+            .lockByUid(Checks.required(uid, "uid"))
             .orElseThrow(() -> Refusal.notFound("voucher_not_found", "No such voucher."));
+    UUID branch = ExecutionContext.branchUid().orElse(null);
+    if (branch != null
+        && voucher.getBranchUid() != null
+        && !branch.equals(voucher.getBranchUid())) {
+      // A user limited to one branch voids only that branch's vouchers.
+      throw Refusal.notFound("voucher_not_found", "No such voucher.");
+    }
+    if (!"ACTIVE".equals(voucher.getStatus())) {
+      throw Refusal.invalid(
+          "voucher_not_active", "Voucher " + voucher.getCode() + " is no longer active.", "uid");
+    }
+    BigDecimal balance = Amounts.money(voucher.getBalance());
+    if (balance.signum() > 0) {
+      // Money the holder paid for: a manager decides, every time (QA-FIN-2).
+      approvals.require(
+          tz.co.pharmacy.platform.approval.ApprovalActions.VOUCHER_VOID,
+          balance,
+          "Voucher " + VoucherIssued.masked(voucher.getCode()));
+    }
     voucher.voided();
+    if (balance.signum() > 0) {
+      events.publish(
+          "voucher.voided",
+          meta ->
+              new tz.co.pharmacy.modules.sales.events.VoucherVoided(
+                  meta,
+                  voucher.getUid(),
+                  VoucherIssued.masked(voucher.getCode()),
+                  voucher.getBranchUid(),
+                  balance,
+                  why));
+    }
     return view(voucher);
   }
 

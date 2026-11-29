@@ -47,6 +47,7 @@ class TenantServiceImpl implements TenantService {
   private final SubscriptionsImpl subscriptions;
 
   private final java.time.Clock clock;
+  private final tz.co.pharmacy.platform.persistence.audit.AuditLog audit;
 
   /**
    * Whether a new pharmacy starts with "require an open shift to sell" on: on in production (the
@@ -64,10 +65,12 @@ class TenantServiceImpl implements TenantService {
       TenantActivity activity,
       SubscriptionsImpl subscriptions,
       java.time.Clock clock,
+      tz.co.pharmacy.platform.persistence.audit.AuditLog audit,
       @org.springframework.beans.factory.annotation.Value(
               "${pharmacy.tenancy.require-open-shift-by-default:true}")
           boolean requireOpenShiftByDefault) {
     this.clock = clock;
+    this.audit = audit;
     this.requireOpenShiftByDefault = requireOpenShiftByDefault;
     this.tenants = tenants;
     this.branches = branches;
@@ -188,9 +191,10 @@ class TenantServiceImpl implements TenantService {
       String note) {
     String why = Checks.text(note, "reason", 500);
     Tenant tenant = required(tenantUid);
-    tenant.suspend(
-        kind == null ? tz.co.pharmacy.modules.tenancy.ports.inbound.SuspensionKind.OTHER : kind,
-        why);
+    var suspensionKind =
+        kind == null ? tz.co.pharmacy.modules.tenancy.ports.inbound.SuspensionKind.OTHER : kind;
+    tenant.suspend(suspensionKind, why);
+    statusChanged("TENANT_SUSPENDED", tenant, "kind", suspensionKind.name(), "reason", why);
     return view(tenant);
   }
 
@@ -202,7 +206,10 @@ class TenantServiceImpl implements TenantService {
       throw Refusal.invalid(
           "not_suspended", "Only a suspended pharmacy can be reactivated.", "status");
     }
+    String kindBefore =
+        tenant.getSuspensionKind() == null ? null : tenant.getSuspensionKind().name();
     tenant.reactivate();
+    statusChanged("TENANT_REACTIVATED", tenant, "kindBefore", kindBefore, null, null);
     return view(tenant);
   }
 
@@ -216,6 +223,13 @@ class TenantServiceImpl implements TenantService {
     }
     java.time.Instant now = clock.instant();
     tenant.close(why, now, now.plus(java.time.Duration.ofDays(coolingOffDays)));
+    statusChanged(
+        "TENANT_CLOSED",
+        tenant,
+        "reason",
+        why,
+        "eraseAfter",
+        String.valueOf(tenant.getEraseAfter()));
     return view(tenant);
   }
 
@@ -227,6 +241,7 @@ class TenantServiceImpl implements TenantService {
       throw Refusal.invalid("not_closed", "Only a closed pharmacy can be reopened.", "status");
     }
     tenant.reopen();
+    statusChanged("TENANT_REOPENED", tenant, null, null, null, null);
     return view(tenant);
   }
 
@@ -239,6 +254,7 @@ class TenantServiceImpl implements TenantService {
       throw Refusal.invalid("erased", "The pharmacy's data is already erased.", "status");
     }
     tenant.placeLegalHold(why);
+    statusChanged("LEGAL_HOLD_PLACED", tenant, "reason", why, null, null);
     return view(tenant);
   }
 
@@ -247,7 +263,36 @@ class TenantServiceImpl implements TenantService {
   public TenantView liftLegalHold(UUID tenantUid) {
     Tenant tenant = required(tenantUid);
     tenant.liftLegalHold();
+    statusChanged("LEGAL_HOLD_LIFTED", tenant, null, null, null, null);
     return view(tenant);
+  }
+
+  /**
+   * A pharmacy's status change as an event of its own (QA-PLAT-1, ISO/IEC 27001 A.8.15): who, what,
+   * the kind and the reason in the platform's trail; who, what and the kind in the pharmacy's own.
+   * The reason is the root administrator's note (a dispute, a court order) and stays out of the
+   * pharmacy's trail and its data export.
+   */
+  private void statusChanged(
+      String action, Tenant tenant, String key1, Object value1, String key2, Object value2) {
+    java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
+    details.put("code", tenant.getCode());
+    details.put("status", tenant.getStatus().name());
+    if (key1 != null) {
+      details.put(key1, value1);
+    }
+    if (key2 != null) {
+      details.put(key2, value2);
+    }
+    audit.record(action, "Tenant", tenant.getUid(), null, details);
+    java.util.Map<String, Object> own = new java.util.LinkedHashMap<>(details);
+    own.remove("reason");
+    tenantSwitch.within(
+        tenant.getUid(),
+        () -> {
+          audit.record(action, "Tenant", tenant.getUid(), null, own);
+          return null;
+        });
   }
 
   @Override

@@ -26,6 +26,9 @@ public final class ApprovalActions {
   /** A voucher issued above the limit. */
   public static final String VOUCHER = "VOUCHER";
 
+  /** Voiding a voucher that still holds money (QA-FIN-2): always a manager's decision. */
+  public static final String VOUCHER_VOID = "VOUCHER_VOID";
+
   /** A discount at the till above the pharmacy's maximum discount. */
   public static final String DEEP_DISCOUNT = "DEEP_DISCOUNT";
 
@@ -50,6 +53,7 @@ public final class ApprovalActions {
   public static final Set<String> ALWAYS =
       Set.of(
           LATE_RETURN,
+          VOUCHER_VOID,
           CONTROLLED_WRITE_OFF,
           LATE_OPENING_STOCK,
           DEEP_DISCOUNT,

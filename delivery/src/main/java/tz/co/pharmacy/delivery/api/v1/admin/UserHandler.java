@@ -72,7 +72,7 @@ public class UserHandler {
    * plan's users cap is reached: active members and pending invitations both count (INT-6).
    */
   @PostMapping
-  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE, stepUp = true)
   public ResponseEntity<ApiResponse<InvitedResponse>> add(@RequestBody AddMemberRequest body) {
     if (body == null) {
       throw Refusal.malformed("A user is required.");
@@ -104,7 +104,7 @@ public class UserHandler {
    * plan_limit_reached at the plan's users cap.
    */
   @PostMapping("/managed")
-  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE, stepUp = true)
   public ResponseEntity<ApiResponse<ManagedLogins.Created>> createManaged(
       @RequestBody ManagedLoginRequest body) {
     if (body == null) {
@@ -136,7 +136,7 @@ public class UserHandler {
    * end and it chooses its own at the next sign-in. 422 not_managed for a person's own account.
    */
   @PostMapping("/{membershipUid}/reset-password")
-  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE, stepUp = true)
   public ApiResponse<ManagedLogins.Reset> resetPassword(@PathVariable UUID membershipUid) {
     return ApiResponse.ok(managedLogins.resetPassword(membershipUid), "Password reset");
   }
@@ -152,7 +152,7 @@ public class UserHandler {
    * and takes a seat (422 plan_limit_reached at the plan's users cap).
    */
   @PutMapping("/{membershipUid}")
-  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE, stepUp = true)
   public ApiResponse<MemberView> change(
       @PathVariable UUID membershipUid, @RequestBody ChangeMemberRequest body) {
     if (body == null) {

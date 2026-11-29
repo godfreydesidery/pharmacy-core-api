@@ -57,7 +57,8 @@ public class PrivacyHandler {
   @PostMapping("/customers/{uid}/data-export")
   @Access(
       scope = AccessScope.TENANT,
-      allOf = {"partners.view", Permissions.DATA_EXPORT, HealthFields.PERMISSION})
+      allOf = {"partners.view", Permissions.DATA_EXPORT, HealthFields.PERMISSION},
+      stepUp = true)
   public ResponseEntity<byte[]> export(
       @PathVariable UUID uid, @RequestParam(required = false) UUID requestUid) {
     PersonalData.Export export = personalData.export(uid, requestUid);
@@ -77,7 +78,8 @@ public class PrivacyHandler {
   @PostMapping("/customers/{uid}/anonymise")
   @Access(
       scope = AccessScope.TENANT,
-      allOf = {"partners.manage", Permissions.DATA_EXPORT})
+      allOf = {"partners.manage", Permissions.DATA_EXPORT},
+      stepUp = true)
   public ApiResponse<DataSubjectRequestView> anonymise(
       @PathVariable UUID uid, @RequestBody(required = false) AnonymiseRequest body) {
     UUID requestUid = body == null ? null : body.requestUid();

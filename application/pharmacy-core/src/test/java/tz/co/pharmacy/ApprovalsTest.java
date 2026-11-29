@@ -86,19 +86,19 @@ class ApprovalsTest extends IntegrationTest {
     Response self =
         manager.post(
             "/api/v1/approvals",
-            "{\"action\":\"VOUCHER\",\"amount\":80000,\"login\":\"%s\",\"password\":\"Manager#2026x-strong\"}"
+            "{\"action\":\"VOUCHER\",\"amount\":80000,\"reference\":\"Asha\",\"login\":\"%s\",\"password\":\"Manager#2026x-strong\"}"
                 .formatted(managerSignIn()));
     assertThat(self.expect(422).string("$.reason")).isEqualTo("approver_is_requester");
     Response notApprover =
         manager.post(
             "/api/v1/approvals",
-            "{\"action\":\"VOUCHER\",\"amount\":80000,\"login\":\"%s\",\"password\":\"Cashier#2026x-strong\"}"
+            "{\"action\":\"VOUCHER\",\"amount\":80000,\"reference\":\"Asha\",\"login\":\"%s\",\"password\":\"Cashier#2026x-strong\"}"
                 .formatted(cashier.signIn()));
     assertThat(notApprover.expect(403).string("$.reason")).isEqualTo("not_an_approver");
     Response wrong =
         manager.post(
             "/api/v1/approvals",
-            "{\"action\":\"VOUCHER\",\"amount\":80000,\"login\":\"%s\",\"password\":\"Wrong#2026x-strong\"}"
+            "{\"action\":\"VOUCHER\",\"amount\":80000,\"reference\":\"Asha\",\"login\":\"%s\",\"password\":\"Wrong#2026x-strong\"}"
                 .formatted(adminEmail));
     assertThat(wrong.expect(422).string("$.reason")).isEqualTo("invalid_credentials");
 
@@ -107,7 +107,7 @@ class ApprovalsTest extends IntegrationTest {
         manager
             .post(
                 "/api/v1/approvals",
-                "{\"action\":\"VOUCHER\",\"amount\":80000,\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
+                "{\"action\":\"VOUCHER\",\"amount\":80000,\"reference\":\"Asha\",\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
                     .formatted(adminEmail))
             .expect(201);
     String token = approved.string("$.data.token");
@@ -122,7 +122,7 @@ class ApprovalsTest extends IntegrationTest {
         manager
             .post(
                 "/api/v1/approvals",
-                "{\"action\":\"VOUCHER\",\"amount\":60000,\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
+                "{\"action\":\"VOUCHER\",\"amount\":60000,\"reference\":\"Asha\",\"login\":\"%s\",\"password\":\"Admin#2026x-strong\"}"
                     .formatted(adminEmail))
             .expect(201)
             .string("$.data.token");

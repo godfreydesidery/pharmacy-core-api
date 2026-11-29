@@ -404,6 +404,10 @@ public class EdgeFilter extends OncePerRequestFilter {
     }
     String path = path(request).substring(AUTH_PREFIX.length());
     if (path.equals("sign-out")
+        // The app's own heartbeat of a signed-in session (every open tab, every 30 s and on each
+        // page load): it proves nothing and must not use up the sign-in budget of the address a
+        // branch's tills share (QA-AUTH-6). The session itself bounds it.
+        || path.equals("activity")
         || path.startsWith("2fa/")
         || path.startsWith("change-password")
         // Signed-in changes to one's own account, limited on their own (codes an hour).

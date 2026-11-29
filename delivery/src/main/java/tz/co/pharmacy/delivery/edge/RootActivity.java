@@ -32,7 +32,12 @@ public class RootActivity {
   /** Whether a root administrator's request is recorded. */
   static boolean noted(HttpServletRequest request) {
     String path = EdgeFilter.path(request);
-    return !EdgeFilter.STREAM_PATH.equals(path) && !EdgeFilter.accountRoute(request);
+    return !EdgeFilter.STREAM_PATH.equals(path)
+        && !EdgeFilter.accountRoute(request)
+        // The app's heartbeats say nothing about what root did; recorded, they buried the root's
+        // real actions in the platform trail (QA-PLAT-1).
+        && !"/api/v1/auth/activity".equals(path)
+        && !"/api/v1/notifications/stream-ticket".equals(path);
   }
 
   /**
@@ -40,6 +45,12 @@ public class RootActivity {
    * context.
    */
   void note(UUID rootUid, UUID tenantUid, String method, String path, int status) {
+    if (tenantUid == null && "GET".equals(method)) {
+      // Reading the platform's own lists is not recorded request by request (QA-PLAT-1); what
+      // root reads inside a pharmacy is (ROOT_ACTED_IN_TENANT). Taking a pharmacy's data out is a
+      // POST (a background export) and is recorded.
+      return;
+    }
     try {
       Map<String, Object> details = new LinkedHashMap<>();
       details.put("request", method + " " + path);

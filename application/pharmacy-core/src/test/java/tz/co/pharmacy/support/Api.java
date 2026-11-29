@@ -217,6 +217,23 @@ public final class Api {
     }
   }
 
+  /**
+   * A full export through its background job (QA-PERF-2): starts it at {@code startPath} (202),
+   * polls {@code startPath/{uid}} until READY and follows the signed link.
+   */
+  public byte[] fullExport(String startPath) {
+    String job = post(startPath, "{}").expect(202).string("$.data.uid");
+    String link =
+        eventuallyValue(
+            () -> {
+              Response status = get(startPath + "/" + job).expect(200);
+              return "READY".equals(status.string("$.data.status"))
+                  ? status.string("$.data.downloadUrl")
+                  : null;
+            });
+    return download(link);
+  }
+
   /** Polls until {@code value} gives something other than null, and returns it. */
   public static <T> T eventuallyValue(java.util.function.Supplier<T> value) {
     java.util.concurrent.atomic.AtomicReference<T> found =
@@ -275,6 +292,16 @@ public final class Api {
 
     public String string(String path) {
       return json().read(path, String.class);
+    }
+
+    /** The value at {@code path} as text, or null when the body has none there. */
+    public String optional(String path) {
+      try {
+        Object value = json().read(path);
+        return value == null ? null : value.toString();
+      } catch (com.jayway.jsonpath.PathNotFoundException absent) {
+        return null;
+      }
     }
 
     public <T> T read(String path, Class<T> type) {

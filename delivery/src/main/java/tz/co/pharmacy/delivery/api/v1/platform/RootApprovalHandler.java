@@ -83,7 +83,7 @@ public class RootApprovalHandler {
    */
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<RootApprovalView> request(@RequestBody RootApprovalRequest body) {
     if (body == null) {
       throw Refusal.malformed("An action, a pharmacy and a reason are required.");

@@ -90,9 +90,9 @@ class DestructionsImpl implements Destructions {
                   () -> Refusal.invalid("batch_not_found", "No such batch.", field + ".batchUid"));
       String name =
           products.findByProductUid(batch.getProductUid()).map(ProductRecord::getName).orElse("");
-      // "Expired" only for a batch past its expiry on the day it is destroyed (local date).
-      if ("EXPIRED".equals(reason)
-          && (batch.getExpiryDate() == null || !batch.getExpiryDate().isBefore(on))) {
+      // "Expired" only for a batch at or past its expiry date on the day it is destroyed (local
+      // date): the expiry date is the first day it may not be sold.
+      if ("EXPIRED".equals(reason) && !batch.expiredOn(on)) {
         throw Refusal.invalid(
                 "batch_not_expired",
                 "Batch "

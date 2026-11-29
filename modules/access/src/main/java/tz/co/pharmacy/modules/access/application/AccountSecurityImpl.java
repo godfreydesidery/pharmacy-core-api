@@ -602,7 +602,7 @@ class AccountSecurityImpl implements AccountSecurity {
             });
     // Then the login: as hard to guess here as at the sign-in page.
     User staff = users.findByEmail(login).orElse(null);
-    guard.checkAccount(staff, login, now);
+    guard.checkAccount(staff, login, from.ip(), now);
     boolean proved =
         staff != null
             && staff.isManaged()
@@ -834,7 +834,7 @@ class AccountSecurityImpl implements AccountSecurity {
             .findByUid(userUid)
             .filter(User::isActive)
             .orElseThrow(() -> Refusal.unauthenticated("unauthenticated", "Sign in again."));
-    guard.checkAccount(user, user.getEmail(), now);
+    guard.checkAccount(user, user.getEmail(), from.ip(), now);
     boolean passwordRight = passwords.matches(password, user.getPasswordHash());
     boolean codeRight =
         passwordRight && (!user.isTwoFactorEnabled() || twoFactor.confirmSecondFactor(user, code));

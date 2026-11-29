@@ -82,6 +82,13 @@ public final class Permissions {
    */
   public static final String PARTNERS_CREATE_AT_TILL = "partners.create_at_till";
 
+  /**
+   * Seeing what the pharmacy paid: products' cost prices, batches' unit costs, the stock's value at
+   * cost, margins and profit (QA-AUTH-5, owner's decision of 29 Nov 2026). The built-in Cashier
+   * does not have it; without it the API leaves those figures out of every answer.
+   */
+  public static final String INVENTORY_COST = "inventory.cost";
+
   private static final List<PermissionView> CATALOGUE =
       List.of(
           new PermissionView(PLATFORM_MANAGE, "platform", "Manage tenants and root administrators"),
@@ -139,7 +146,9 @@ public final class Permissions {
           new PermissionView(
               PARTNERS_CREATE_AT_TILL,
               "partners",
-              "Add a walk-in customer at the till (name, phone and email only)"));
+              "Add a walk-in customer at the till (name, phone and email only)"),
+          new PermissionView(
+              INVENTORY_COST, "inventory", "See cost prices, stock value at cost and margins"));
 
   /** Every permission code. */
   public static final Set<String> ALL =
@@ -191,7 +200,11 @@ public final class Permissions {
    * <p>Nor did {@link #INSURANCE_CLAIMS_EXPORT} and {@link #PARTNERS_CREATE_AT_TILL} (Batch 10):
    * access V21 gives them to every existing pharmacy's built-in roles exactly as these presets do
    * (and the claims export to the pharmacy's own roles that could export claim batches before).
-   * decided yet.
+   *
+   * <p>Nor did {@link #INVENTORY_COST} (QA-AUTH-5): access V26 gives it to every existing
+   * pharmacy's built-in roles except the Cashier, as these presets do, and to the pharmacy's own
+   * roles that could already see cost through stock, purchasing, catalogue or finance work, so
+   * nobody but cashiers loses sight of cost.
    */
   public static final String PRESETS_VERSION = "2026-11-23";
 
@@ -230,7 +243,8 @@ public final class Permissions {
               SALES_DISPENSE_RX,
               HEALTH_VIEW,
               ADR_REPORT,
-              PARTNERS_CREATE_AT_TILL);
+              PARTNERS_CREATE_AT_TILL,
+              INVENTORY_COST);
       case "CASHIER" ->
           ordered(
               DASHBOARD_VIEW,
@@ -250,7 +264,8 @@ public final class Permissions {
               PURCHASING_MANAGE,
               PURCHASING_RECEIVE,
               CATALOGUE_VIEW,
-              PARTNERS_VIEW);
+              PARTNERS_VIEW,
+              INVENTORY_COST);
       case "ACCOUNTANT" ->
           ordered(
               DASHBOARD_VIEW,
@@ -264,7 +279,8 @@ public final class Permissions {
               PARTNERS_VIEW,
               PARTNERS_CREDIT_LIMIT,
               DATA_EXPORT,
-              INSURANCE_CLAIMS_EXPORT);
+              INSURANCE_CLAIMS_EXPORT,
+              INVENTORY_COST);
       default -> Set.of();
     };
   }

@@ -81,7 +81,12 @@ public class Batch extends TenantEntity {
     this.quarantinedBy = null;
   }
 
+  /**
+   * Whether the batch may no longer be sold on {@code day}: its expiry date is the first day it may
+   * not be sold, dispensed or moved for sale (owner's decision of 29 Nov 2026), so a batch is
+   * expired on its expiry date and after.
+   */
   public boolean expiredOn(LocalDate day) {
-    return expiryDate != null && expiryDate.isBefore(day);
+    return expiryDate != null && !expiryDate.isAfter(day);
   }
 }

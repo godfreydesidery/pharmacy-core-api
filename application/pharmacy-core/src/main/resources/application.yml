@@ -1,6 +1,11 @@
 spring:
   application:
     name: pharmacy-core-api
+  jackson:
+    deserialization:
+      # A whole-number field (a quantity, a count) refuses 1.5 instead of silently truncating it to
+      # 1 (QA-SALES-1, OWASP ASVS 5.0 V2.2.1).
+      accept-float-as-int: false
   threads:
     virtual:
       # Java 21 virtual threads for requests. The async event reactions run on their own bounded
@@ -85,9 +90,16 @@ pharmacy:
     # (insert only: no update or delete grant, and a trigger refusing both), and its parent
     # document (the journal entry, the sale, the adjustment or transfer) keeps its audit entry.
     # Fully qualified class names; a name that is no entity class stops the start.
+    # QA-PERF-3: also a branch's running stock level (every change of it is a Movement, with the
+    # balance after it), the outgoing message log (notifications.messages keeps each message, its
+    # status and its attempts; copying it into the audit kept phone numbers and texts for 7 years)
+    # and the in-app inbox. They were 5 of the 8 audit rows a sale wrote.
     ignored-entities:
       - tz.co.pharmacy.modules.finance.domain.JournalLine
       - tz.co.pharmacy.modules.inventory.domain.Movement
+      - tz.co.pharmacy.modules.inventory.domain.StockLevel
+      - tz.co.pharmacy.modules.notifications.domain.Message
+      - tz.co.pharmacy.modules.notifications.domain.InboxItem
   # This instance's name in platform.job_runs and in signals to the other instances (default: the
   # host name and a random suffix).
   instance-id: ${PHARMACY_INSTANCE_ID:}

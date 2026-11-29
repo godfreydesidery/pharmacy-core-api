@@ -4823,6 +4823,9 @@
           "amount" : {
             "type" : "number"
           },
+          "code" : {
+            "type" : "string"
+          },
           "login" : {
             "type" : "string"
           },
@@ -14813,6 +14816,14 @@
         },
         "type" : "object"
       },
+      "VoidRequest" : {
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "VoucherRequest" : {
         "properties" : {
           "code" : {
@@ -18272,7 +18283,7 @@
     },
     "/api/v1/customers/export" : {
       "get" : {
-        "description" : "**Access:** scope TENANT; all of `partners.view`, `data.export`.",
+        "description" : "**Access:** scope TENANT; all of `partners.view`, `data.export`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "ExportHandler_customers",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -18344,7 +18355,8 @@
         "tags" : [ "export-handler" ],
         "x-permission" : "",
         "x-permission-all-of" : [ "partners.view", "data.export" ],
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/customers/import" : {
@@ -18707,7 +18719,7 @@
     },
     "/api/v1/customers/{uid}/anonymise" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; all of `partners.manage`, `data.export`.",
+        "description" : "**Access:** scope TENANT; all of `partners.manage`, `data.export`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PrivacyHandler_anonymise",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -18769,7 +18781,8 @@
         "tags" : [ "privacy-handler" ],
         "x-permission" : "",
         "x-permission-all-of" : [ "partners.manage", "data.export" ],
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/customers/{uid}/consents" : {
@@ -18984,7 +18997,7 @@
     },
     "/api/v1/customers/{uid}/data-export" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; all of `partners.view`, `data.export`, `health.view`.",
+        "description" : "**Access:** scope TENANT; all of `partners.view`, `data.export`, `health.view`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PrivacyHandler_export",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -19046,7 +19059,8 @@
         "tags" : [ "privacy-handler" ],
         "x-permission" : "",
         "x-permission-all-of" : [ "partners.view", "data.export", "health.view" ],
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/dashboard" : {
@@ -19107,46 +19121,8 @@
       }
     },
     "/api/v1/data-export" : {
-      "get" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
-        "operationId" : "DataExportHandler_export",
-        "parameters" : [ {
-          "$ref" : "#/components/parameters/tenant"
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK"
-          },
-          "401" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "No valid session (`unauthenticated`)."
-          },
-          "403" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
-          },
-          "default" : {
-            "$ref" : "#/components/responses/Problem"
-          }
-        },
-        "tags" : [ "data-export-handler" ],
-        "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
-      },
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "DataExportHandler_start",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -19190,7 +19166,8 @@
         },
         "tags" : [ "data-export-handler" ],
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/data-export/{uid}" : {
@@ -20240,7 +20217,7 @@
         "x-scope" : "TENANT_OPTIONAL_BRANCH"
       },
       "put" : {
-        "description" : "**Access:** scope TENANT_OPTIONAL_BRANCH; permission `finance.period_lock`.",
+        "description" : "**Access:** scope TENANT_OPTIONAL_BRANCH; permission `finance.period_lock`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PeriodLockHandler_lock",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -20296,7 +20273,8 @@
         },
         "tags" : [ "period-lock-handler" ],
         "x-permission" : "finance.period_lock",
-        "x-scope" : "TENANT_OPTIONAL_BRANCH"
+        "x-scope" : "TENANT_OPTIONAL_BRANCH",
+        "x-step-up" : true
       }
     },
     "/api/v1/finance/reconciliation" : {
@@ -23122,7 +23100,7 @@
     },
     "/api/v1/notification-providers/{channel}" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_addTenant",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -23183,12 +23161,13 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/notification-providers/{channel}/order" : {
       "put" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_reorderTenant",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -23249,12 +23228,13 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/notification-providers/{channel}/test" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_testTenant",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -23315,12 +23295,13 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/notification-providers/{channel}/{providerUid}" : {
       "delete" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_removeTenant",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -23379,10 +23360,11 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       },
       "put" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_changeTenant",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -23451,7 +23433,8 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/notification-templates" : {
@@ -24653,7 +24636,7 @@
         "x-scope" : "PLATFORM"
       },
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "RootApprovalHandler_request",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -24705,7 +24688,8 @@
         },
         "tags" : [ "root-approval-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/approvals/{uid}/approve" : {
@@ -25092,7 +25076,7 @@
     },
     "/api/v1/platform/keys/reseal" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "KeyHandler_reseal",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25134,7 +25118,8 @@
         },
         "tags" : [ "key-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/notification-providers" : {
@@ -25184,7 +25169,7 @@
     },
     "/api/v1/platform/notification-providers/{channel}" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_addPlatform",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25243,12 +25228,13 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/notification-providers/{channel}/order" : {
       "put" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_reorderPlatform",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25307,12 +25293,13 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/notification-providers/{channel}/test" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_testPlatform",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25371,12 +25358,13 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/notification-providers/{channel}/{providerUid}" : {
       "delete" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_removePlatform",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25433,10 +25421,11 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       },
       "put" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "NotificationProvidersHandler_changePlatform",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25503,7 +25492,8 @@
         },
         "tags" : [ "notification-providers-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/overview" : {
@@ -25696,7 +25686,7 @@
         "x-scope" : "PLATFORM"
       },
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "SubscriptionHandler_createPlan",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25748,12 +25738,13 @@
         },
         "tags" : [ "subscription-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/plans/{uid}" : {
       "put" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "SubscriptionHandler_changePlan",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25813,12 +25804,13 @@
         },
         "tags" : [ "subscription-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/retention/run" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "RetentionHandler_run",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25860,7 +25852,8 @@
         },
         "tags" : [ "retention-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/root-admins" : {
@@ -25908,7 +25901,7 @@
         "x-scope" : "PLATFORM"
       },
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_createRootAdmin",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -25960,12 +25953,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/root-admins/{userUid}" : {
       "delete" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_removeRootAdmin",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26015,12 +26009,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/root-admins/{userUid}/deactivate" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_deactivateRootAdmin",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26070,12 +26065,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/root-admins/{userUid}/password-reset" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_resetRootAdminPassword",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26125,12 +26121,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/root-admins/{userUid}/reactivate" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_reactivateRootAdmin",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26180,12 +26177,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/subscriptions/invoices/{invoiceUid}/payments" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "SubscriptionHandler_recordPayment",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26245,7 +26243,8 @@
         },
         "tags" : [ "subscription-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/subscriptions/overview" : {
@@ -26295,7 +26294,7 @@
     },
     "/api/v1/platform/subscriptions/run" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "SubscriptionHandler_run",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26346,7 +26345,8 @@
         },
         "tags" : [ "subscription-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants" : {
@@ -26416,7 +26416,7 @@
         "x-scope" : "PLATFORM"
       },
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_register",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26468,7 +26468,8 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}" : {
@@ -26524,7 +26525,7 @@
         "x-scope" : "PLATFORM"
       },
       "put" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_change",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26584,12 +26585,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/close" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_close",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26648,12 +26650,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/erase" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_erase",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26712,14 +26715,17 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/export" : {
-      "get" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+      "post" : {
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_export",
         "parameters" : [ {
+          "$ref" : "#/components/parameters/approval"
+        }, {
           "in" : "path",
           "name" : "tenantUid",
           "required" : true,
@@ -26729,7 +26735,76 @@
           }
         } ],
         "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDataExportView"
+                }
+              }
+            },
+            "description" : "Accepted"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No valid session (`unauthenticated`)."
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Problem"
+          }
+        },
+        "tags" : [ "platform-handler" ],
+        "x-permission" : "platform.manage",
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
+      }
+    },
+    "/api/v1/platform/tenants/{tenantUid}/export/{exportUid}" : {
+      "get" : {
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "operationId" : "PlatformHandler_exportStatus",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantUid",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "exportUid",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
           "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDataExportView"
+                }
+              }
+            },
             "description" : "OK"
           },
           "401" : {
@@ -26763,7 +26838,7 @@
     },
     "/api/v1/platform/tenants/{tenantUid}/legal-hold" : {
       "delete" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_liftLegalHold",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26813,10 +26888,11 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       },
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_legalHold",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26875,12 +26951,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/reactivate" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_reactivate",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26930,12 +27007,13 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/reopen" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_reopen",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -26985,7 +27063,8 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/subscription" : {
@@ -27041,7 +27120,7 @@
         "x-scope" : "PLATFORM"
       },
       "put" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "SubscriptionHandler_changeTenantPlan",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -27101,12 +27180,13 @@
         },
         "tags" : [ "subscription-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/subscription/extend-trial" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "SubscriptionHandler_extendTrial",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -27166,12 +27246,13 @@
         },
         "tags" : [ "subscription-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/platform/tenants/{tenantUid}/suspend" : {
       "post" : {
-        "description" : "**Access:** scope PLATFORM; permission `platform.manage`.",
+        "description" : "**Access:** scope PLATFORM; permission `platform.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PlatformHandler_suspend",
         "parameters" : [ {
           "$ref" : "#/components/parameters/approval"
@@ -27230,7 +27311,8 @@
         },
         "tags" : [ "platform-handler" ],
         "x-permission" : "platform.manage",
-        "x-scope" : "PLATFORM"
+        "x-scope" : "PLATFORM",
+        "x-step-up" : true
       }
     },
     "/api/v1/pos/coverage-quote" : {
@@ -32282,7 +32364,7 @@
         "x-scope" : "TENANT"
       },
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`.",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "RoleHandler_create",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -32336,7 +32418,8 @@
         },
         "tags" : [ "role-handler" ],
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/roles/recommendations" : {
@@ -32388,7 +32471,7 @@
     },
     "/api/v1/roles/recommendations/apply" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`.",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "RoleHandler_applyRecommendations",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -32432,7 +32515,8 @@
         },
         "tags" : [ "role-handler" ],
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/roles/recommendations/dismiss" : {
@@ -32539,7 +32623,7 @@
         "x-scope" : "TENANT"
       },
       "put" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`; If-Match with the resource's ETag (412 precondition_failed).",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required); If-Match with the resource's ETag (412 precondition_failed).",
         "operationId" : "RoleHandler_change",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -32624,7 +32708,8 @@
         "tags" : [ "role-handler" ],
         "x-if-match" : true,
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/sale-returns" : {
@@ -33449,7 +33534,7 @@
         "x-scope" : "TENANT"
       },
       "put" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`; If-Match with the resource's ETag (412 precondition_failed).",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required); If-Match with the resource's ETag (412 precondition_failed).",
         "operationId" : "SettingsHandler_change",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -33526,7 +33611,8 @@
         "tags" : [ "settings-handler" ],
         "x-if-match" : true,
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/shifts" : {
@@ -36799,7 +36885,7 @@
         "x-scope" : "TENANT"
       },
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`.",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "UserHandler_add",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -36853,7 +36939,8 @@
         },
         "tags" : [ "user-handler" ],
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/users/invitations" : {
@@ -36925,7 +37012,7 @@
         "x-scope" : "TENANT"
       },
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`.",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "InvitationHandler_invite",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -36979,7 +37066,8 @@
         },
         "tags" : [ "invitation-handler" ],
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/users/invitations/{invitationUid}" : {
@@ -37088,7 +37176,7 @@
     },
     "/api/v1/users/managed" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`.",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "UserHandler_createManaged",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37142,12 +37230,13 @@
         },
         "tags" : [ "user-handler" ],
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/users/{membershipUid}" : {
       "put" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`.",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "UserHandler_change",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37209,12 +37298,13 @@
         },
         "tags" : [ "user-handler" ],
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/users/{membershipUid}/reset-password" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `users.manage`.",
+        "description" : "**Access:** scope TENANT; permission `users.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "UserHandler_resetPassword",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37266,7 +37356,8 @@
         },
         "tags" : [ "user-handler" ],
         "x-permission" : "users.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/users/{membershipUid}/unlock" : {
@@ -37473,6 +37564,15 @@
             "type" : "string"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VoidRequest"
+              }
+            }
+          }
+        },
         "responses" : {
           "200" : {
             "content" : {
@@ -37562,7 +37662,7 @@
         "x-scope" : "TENANT"
       },
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `integrations.manage`; plan feature INTEGRATIONS.",
+        "description" : "**Access:** scope TENANT; permission `integrations.manage`; a password proved in the last minutes (403 reauthentication_required); plan feature INTEGRATIONS.",
         "operationId" : "WebhookHandler_create",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37617,7 +37717,8 @@
         "tags" : [ "webhook-handler" ],
         "x-permission" : "integrations.manage",
         "x-plan-feature" : "INTEGRATIONS",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/webhooks/event-types" : {
@@ -37670,7 +37771,7 @@
     },
     "/api/v1/webhooks/{webhookUid}" : {
       "delete" : {
-        "description" : "**Access:** scope TENANT; permission `integrations.manage`; plan feature INTEGRATIONS.",
+        "description" : "**Access:** scope TENANT; permission `integrations.manage`; a password proved in the last minutes (403 reauthentication_required); plan feature INTEGRATIONS.",
         "operationId" : "WebhookHandler_delete",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37723,10 +37824,11 @@
         "tags" : [ "webhook-handler" ],
         "x-permission" : "integrations.manage",
         "x-plan-feature" : "INTEGRATIONS",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       },
       "put" : {
-        "description" : "**Access:** scope TENANT; permission `integrations.manage`; plan feature INTEGRATIONS.",
+        "description" : "**Access:** scope TENANT; permission `integrations.manage`; a password proved in the last minutes (403 reauthentication_required); plan feature INTEGRATIONS.",
         "operationId" : "WebhookHandler_change",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37789,7 +37891,8 @@
         "tags" : [ "webhook-handler" ],
         "x-permission" : "integrations.manage",
         "x-plan-feature" : "INTEGRATIONS",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/webhooks/{webhookUid}/deliveries" : {
@@ -37865,7 +37968,7 @@
     },
     "/api/v1/webhooks/{webhookUid}/rotate-secret" : {
       "post" : {
-        "description" : "**Access:** scope TENANT; permission `integrations.manage`; plan feature INTEGRATIONS.",
+        "description" : "**Access:** scope TENANT; permission `integrations.manage`; a password proved in the last minutes (403 reauthentication_required); plan feature INTEGRATIONS.",
         "operationId" : "WebhookHandler_rotateSecret",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37918,7 +38021,8 @@
         "tags" : [ "webhook-handler" ],
         "x-permission" : "integrations.manage",
         "x-plan-feature" : "INTEGRATIONS",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/problems/{reason}" : {

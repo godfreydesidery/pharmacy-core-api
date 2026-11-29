@@ -27,6 +27,12 @@ public final class LocalDatabase {
   private static final String OWNER_PASSWORD = "local-owner-password";
   private static final String APPLICATION_PASSWORD = "local-app-password";
 
+  /**
+   * The PostgreSQL major version of the bundled binaries ({@code
+   * embedded-postgres-binaries.version} in the root pom); a test keeps the two in step.
+   */
+  public static final int BUNDLED_MAJOR = 18;
+
   private static EmbeddedPostgres server;
 
   private LocalDatabase() {}
@@ -57,6 +63,7 @@ public final class LocalDatabase {
   /** Starts (or reuses) the server and returns the Spring properties that connect to it. */
   public static synchronized Map<String, String> start(Path dataDirectory, int port) {
     if (server == null && !listening(port)) {
+      checkDataVersion(dataDirectory);
       try {
         Files.createDirectories(dataDirectory);
         server =
@@ -77,6 +84,36 @@ public final class LocalDatabase {
         "spring.datasource.password", APPLICATION_PASSWORD,
         "pharmacy.database.owner-username", OWNER_ROLE,
         "pharmacy.database.owner-password", OWNER_PASSWORD);
+  }
+
+  /**
+   * Refuses, with what to do, a data directory made by another PostgreSQL major (QA-OPS-4): the
+   * bundled server cannot open it and would fail with a bare "incompatible" error.
+   */
+  public static void checkDataVersion(Path dataDirectory) {
+    Path version = dataDirectory.resolve("PG_VERSION");
+    if (!Files.isRegularFile(version)) {
+      return;
+    }
+    String found;
+    try {
+      found = Files.readString(version).trim();
+    } catch (IOException exception) {
+      throw new UncheckedIOException("could not read " + version, exception);
+    }
+    if (!found.equals(String.valueOf(BUNDLED_MAJOR))) {
+      throw new IllegalStateException(
+          "The local database in "
+              + dataDirectory
+              + " was made by PostgreSQL "
+              + found
+              + ", but this build bundles PostgreSQL "
+              + BUNDLED_MAJOR
+              + ". Start that directory with a PostgreSQL "
+              + found
+              + " server on the same port first (the API then uses it), upgrade it with pg_upgrade,"
+              + " or point PHARMACY_LOCAL_DATA at a new directory.");
+    }
   }
 
   private static boolean listening(int port) {

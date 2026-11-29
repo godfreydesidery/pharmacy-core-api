@@ -43,6 +43,7 @@ class LedgerImpl implements Ledger {
   static final String EXPENSE = "EXPENSE";
   static final String OPENING_BALANCE = "OPENING_BALANCE";
   static final String VOUCHER = "VOUCHER";
+  static final String VOUCHER_VOID = "VOUCHER_VOID";
   static final String SUPPLIER_RETURN = "SUPPLIER_RETURN";
   static final String SUPPLIER_CREDIT = "SUPPLIER_CREDIT";
   static final String STOCK_ADJUSTMENT = "STOCK_ADJUSTMENT";
@@ -249,6 +250,24 @@ class LedgerImpl implements Ledger {
         branchUid,
         date,
         Postings.stockAdjustment(value));
+  }
+
+  @Override
+  @Transactional
+  public void postVoucherVoided(
+      java.util.UUID voucherUid,
+      String code,
+      java.util.UUID branchUid,
+      java.time.LocalDate date,
+      java.math.BigDecimal balance) {
+    writer.post(
+        VOUCHER_VOID,
+        voucherUid,
+        code,
+        "Voucher " + code + " voided",
+        branchUid,
+        date,
+        Postings.voucherVoided(balance));
   }
 
   @Override

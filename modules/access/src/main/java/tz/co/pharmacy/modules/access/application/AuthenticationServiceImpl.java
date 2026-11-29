@@ -117,7 +117,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
     guard.checkClient(from.ip(), now);
     Optional<User> found = reads.execute(status -> users.findByEmail(normalised));
     User user = found == null ? null : found.orElse(null);
-    guard.checkAccount(user, normalised, now);
+    guard.checkAccount(user, normalised, from.ip(), now);
     boolean matches = passwords.matches(password, user == null ? null : user.getPasswordHash());
     if (user != null && matches && !user.isActive() && user.getLinkedToUid() != null) {
       // Only someone who knows the login's password learns where it went.
@@ -181,7 +181,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
                 writes.execute(
                     status -> {
                       User row = users.findByUid(user.getUid()).orElse(user);
-                      boolean lockedNow = guard.accountFailed(row, at);
+                      boolean lockedNow = guard.accountFailed(row, from.ip(), at);
                       audit.record("SIGN_IN_FAILED", "User", user.getUid(), null, details);
                       if (lockedNow) {
                         audit.record(

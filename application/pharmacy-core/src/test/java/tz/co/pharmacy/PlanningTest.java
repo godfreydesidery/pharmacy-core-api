@@ -173,12 +173,9 @@ class PlanningTest extends IntegrationTest {
     Api.eventually(() -> admin.get("/api/v1/journal?limit=100").expect(200).body().contains(sale));
 
     // Unlocking reopens the period; it always needs a second person's approval (FRD-10).
-    assertThat(
-            admin
-                .put("/api/v1/finance/period-lock", "{\"lockedThrough\":null}")
-                .expect(403)
-                .string("$.reason"))
-        .isEqualTo("approval_required");
+    tz.co.pharmacy.support.Api.Response unlocking =
+        admin.put("/api/v1/finance/period-lock", "{\"lockedThrough\":null}");
+    assertThat(unlocking.expect(403).string("$.reason")).isEqualTo("approval_required");
     Api anonymous = api();
     String manager =
         tz.co.pharmacy.support.Staff.login(
@@ -188,8 +185,8 @@ class PlanningTest extends IntegrationTest {
         admin
             .post(
                 "/api/v1/approvals",
-                "{\"action\":\"PERIOD_UNLOCK\",\"login\":\"%s\",\"password\":\"Manager#2026x-strong\"}"
-                    .formatted(manager))
+                "{\"action\":\"PERIOD_UNLOCK\",\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"Manager#2026x-strong\"}"
+                    .formatted(unlocking.string("$.reference"), manager))
             .expect(201)
             .string("$.data.token");
     admin

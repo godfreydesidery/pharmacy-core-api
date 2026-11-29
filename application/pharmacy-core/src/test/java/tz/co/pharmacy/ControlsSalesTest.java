@@ -95,7 +95,7 @@ class ControlsSalesTest extends IntegrationTest {
     assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
     assertThat(refused.string("$.action")).isEqualTo("LATE_RETURN");
     assertThat(money(refused, "$.amount")).isEqualTo(1_000.0);
-    String token = approve("LATE_RETURN", 1_000);
+    String token = approveFor(refused);
     returnLine(clerk, old, 1, null, "X-Approval", token).expect(201);
 
     // A longer window, set in Settings, lets an 8-day-old sale come back without one.
@@ -117,10 +117,10 @@ class ControlsSalesTest extends IntegrationTest {
     assertThat(refused.string("$.action")).isEqualTo("REFUND");
     assertThat(money(refused, "$.amount")).isEqualTo(60_000.0);
     // An approval for less does not cover it.
-    String small = approve("REFUND", 50_000);
+    String small = approveFor(refused, 50_000);
     assertThat(returnLine(clerk, sale, 1, null, "X-Approval", small).expect(403).string("$.reason"))
         .isEqualTo("approval_invalid");
-    returnLine(clerk, sale, 1, null, "X-Approval", approve("REFUND", 60_000)).expect(201);
+    returnLine(clerk, sale, 1, null, "X-Approval", approveFor(refused)).expect(201);
 
     admin.put("/api/v1/settings", "{\"approvalLimit\":100000}").expect(200);
     returnLine(clerk, sale, 1, null).expect(201);
@@ -248,7 +248,7 @@ class ControlsSalesTest extends IntegrationTest {
                 "/api/v1/shifts/close",
                 "{\"countedCash\":60000}",
                 "X-Approval",
-                approve("SHIFT_VARIANCE", 60_000))
+                approveFor(refused))
             .expect(200);
     assertThat(money(closed, "$.data.variance")).isEqualTo(60_000.0);
     // The till suggests the next float from what was counted at the last close.
@@ -269,20 +269,29 @@ class ControlsSalesTest extends IntegrationTest {
     // Within the 10% maximum: no approval.
     sell(clerk, product, 1, null, "\"discountPercent\":10");
 
-    Response refused = sellRaw(clerk, product, 1, null, "\"discountPercent\":15");
+    // The till retries with the same idempotency key, which the approval is bound to (QA-APPR-1).
+    String key = UUID.randomUUID().toString();
+    String discounted =
+        """
+        {"idempotencyKey":"%s","discountPercent":15,
+         "lines":[{"productUid":"%s","quantity":1}],"payments":[{"method":"CASH","amount":200000}]}
+        """
+            .formatted(key, product);
+    Response refused = clerk.post("/api/v1/sales", discounted);
     assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
     assertThat(refused.string("$.action")).isEqualTo("DEEP_DISCOUNT");
     assertThat(money(refused, "$.amount")).isEqualTo(15.0);
+    assertThat(refused.optional("$.reference")).isEqualTo("Sale " + key);
+    // Another sale's approval does not cover this one.
+    String elsewhere = approveFor(refused, 15, "Sale " + UUID.randomUUID());
+    assertThat(
+            clerk
+                .post("/api/v1/sales", discounted, "X-Approval", elsewhere)
+                .expect(403)
+                .string("$.reason"))
+        .isEqualTo("approval_invalid");
     Response sold =
-        sellRaw(
-                clerk,
-                product,
-                1,
-                null,
-                "\"discountPercent\":15",
-                "X-Approval",
-                approve("DEEP_DISCOUNT", 15))
-            .expect(201);
+        clerk.post("/api/v1/sales", discounted, "X-Approval", approveFor(refused)).expect(201);
     assertThat(money(sold, "$.data.discountTotal")).isEqualTo(1_500.0);
 
     // Still only for those who may give a discount at all.
@@ -321,7 +330,7 @@ class ControlsSalesTest extends IntegrationTest {
                 "/api/v1/promotions",
                 body.formatted(30, product, LocalDate.now()),
                 "X-Approval",
-                approve("DEEP_PROMOTION", 30))
+                approveFor(refused))
             .expect(201)
             .string("$.data.uid");
     // One within the maximum needs nothing.
@@ -348,13 +357,30 @@ class ControlsSalesTest extends IntegrationTest {
 
   // ---------------------------------------------------------------- helpers
 
-  /** A manager (the owner) approves {@code action} up to {@code amount} on the clerk's screen. */
-  private String approve(String action, long amount) {
+  /**
+   * A manager (the owner) approves, on the clerk's screen, the request {@code refused} asked
+   * approval for: its action, amount and reference (an approval covers only its request,
+   * QA-APPR-1).
+   */
+  private String approveFor(Response refused) {
+    return approveFor(refused, money(refused, "$.amount"), refused.optional("$.reference"));
+  }
+
+  private String approveFor(Response refused, Number amount) {
+    return approveFor(refused, amount, refused.optional("$.reference"));
+  }
+
+  private String approveFor(Response refused, Number amount, String reference) {
     return clerk
         .post(
             "/api/v1/approvals",
-            "{\"action\":\"%s\",\"amount\":%d,\"login\":\"%s\",\"password\":\"%s\"}"
-                .formatted(action, amount, adminEmail, ADMIN_PASSWORD))
+            "{\"action\":\"%s\",\"amount\":%s,\"reference\":%s,\"login\":\"%s\",\"password\":\"%s\"}"
+                .formatted(
+                    refused.string("$.action"),
+                    amount,
+                    reference == null ? "null" : "\"" + reference + "\"",
+                    adminEmail,
+                    ADMIN_PASSWORD))
         .expect(201)
         .string("$.data.token");
   }

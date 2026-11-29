@@ -99,9 +99,7 @@ class ControlsStockTest extends IntegrationTest {
     assertThat(refused.string("$.reason")).isEqualTo("approval_required");
     assertThat(refused.string("$.action")).isEqualTo("STOCK_WRITE_OFF");
     assertThat(refused.read("$.amount", Double.class)).isEqualTo(60_000.0);
-    manager
-        .post("/api/v1/stock/adjustments", big, "X-Approval", approve("STOCK_WRITE_OFF", 60_000))
-        .expect(201);
+    manager.post("/api/v1/stock/adjustments", big, "X-Approval", approveFor(refused)).expect(201);
 
     // A controlled medicine always: one tablet of 100.
     String one = adjustment(morphine, mor, -1, "Broken ampoule");
@@ -109,7 +107,7 @@ class ControlsStockTest extends IntegrationTest {
     assertThat(controlled.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
     assertThat(controlled.read("$.amount", Double.class)).isEqualTo(100.0);
     manager
-        .post("/api/v1/stock/adjustments", one, "X-Approval", approve("CONTROLLED_WRITE_OFF", 100))
+        .post("/api/v1/stock/adjustments", one, "X-Approval", approveFor(controlled))
         .expect(201);
     // Stock found (an increase) is no write-off.
     manager.post("/api/v1/stock/adjustments", adjustment(morphine, mor, 1, null)).expect(201);
@@ -132,7 +130,7 @@ class ControlsStockTest extends IntegrationTest {
     assertThat(unapproved.read("$.amount", Double.class)).isEqualTo(200.0);
     Response destroyed =
         manager
-            .post("/api/v1/destructions", body, "X-Approval", approve("CONTROLLED_WRITE_OFF", 200))
+            .post("/api/v1/destructions", body, "X-Approval", approveFor(unapproved))
             .expect(201);
     assertThat(destroyed.string("$.data.witnessName")).isEqualTo("Neema Owner");
     assertThat(destroyed.read("$.data.witnessApproved", Boolean.class)).isTrue();
@@ -226,11 +224,7 @@ class ControlsStockTest extends IntegrationTest {
     assertThat(controlled.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
     assertThat(controlled.read("$.amount", Double.class)).isEqualTo(55_500.0);
     manager
-        .post(
-            "/api/v1/stock-counts/" + next + "/post",
-            "{}",
-            "X-Approval",
-            approve("CONTROLLED_WRITE_OFF", 55_500))
+        .post("/api/v1/stock-counts/" + next + "/post", "{}", "X-Approval", approveFor(controlled))
         .expect(200);
     assertThat(onHand(manager, amoxil)).isEqualTo(5);
     assertThat(onHand(manager, pethidine)).isEqualTo(9);
@@ -271,9 +265,7 @@ class ControlsStockTest extends IntegrationTest {
     Response refused = manager.post("/api/v1/stock/opening", late).expect(403);
     assertThat(refused.string("$.reason")).isEqualTo("approval_required");
     assertThat(refused.string("$.action")).isEqualTo("LATE_OPENING_STOCK");
-    manager
-        .post("/api/v1/stock/opening", late, "X-Approval", approve("LATE_OPENING_STOCK", 1_800))
-        .expect(201);
+    manager.post("/api/v1/stock/opening", late, "X-Approval", approveFor(refused)).expect(201);
     assertThat(onHand(manager, ors)).isEqualTo(25);
   }
 
@@ -324,7 +316,11 @@ class ControlsStockTest extends IntegrationTest {
             .post("/api/v1/stock/transformations", breakBulk.formatted(box, 1, strip, 10))
             .expect(422);
     assertThat(downgrade.string("$.reason")).isEqualTo("schedule_downgrade");
-    changeSchedule(strip, "CONTROLLED", approve("SCHEDULE_CHANGE", 0));
+    changeSchedule(
+            strip,
+            "CONTROLLED",
+            approveFor(manager.in(tenant, null), changeSchedule(strip, "CONTROLLED", null)))
+        .expect(200);
     manager
         .post("/api/v1/stock/transformations", breakBulk.formatted(box, 1, strip, 10))
         .expect(201);
@@ -343,7 +339,8 @@ class ControlsStockTest extends IntegrationTest {
     Response refused = changeSchedule(codeine, "OTC", null).expect(403);
     assertThat(refused.string("$.reason")).isEqualTo("approval_required");
     assertThat(refused.string("$.action")).isEqualTo("SCHEDULE_CHANGE");
-    changeSchedule(codeine, "OTC", approve("SCHEDULE_CHANGE", 0)).expect(200);
+    // Asked where the change is made (the catalogue, no branch): an approval is bound to it.
+    changeSchedule(codeine, "OTC", approveFor(manager.in(tenant, null), refused)).expect(200);
     assertThat(admin.get("/api/v1/products/" + codeine).expect(200).string("$.data.schedule"))
         .isEqualTo("OTC");
 
@@ -456,8 +453,8 @@ class ControlsStockTest extends IntegrationTest {
             .in(tenant, arusha)
             .post(
                 "/api/v1/approvals",
-                "{\"action\":\"TRANSFER_SHORTFALL\",\"amount\":60000,\"login\":\"%s\",\"password\":\"%s\"}"
-                    .formatted(managerLogin, MANAGER_PASSWORD))
+                "{\"action\":\"TRANSFER_SHORTFALL\",\"amount\":60000,\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"%s\"}"
+                    .formatted(shortfall.string("$.reference"), managerLogin, MANAGER_PASSWORD))
             .expect(201)
             .string("$.data.token");
     adminArusha
@@ -492,13 +489,28 @@ class ControlsStockTest extends IntegrationTest {
 
   // ------------------------------------------------------------------ helpers
 
-  /** A manager-approval token from the owner, for the manager's request. */
-  private String approve(String action, double amount) {
-    return manager
-        .post(
+  /**
+   * A manager-approval token from the owner for the manager's request that {@code refused} asked
+   * approval for: its action, amount and reference (an approval covers only its request,
+   * QA-APPR-1).
+   */
+  private String approveFor(Response refused) {
+    return approveFor(manager, refused);
+  }
+
+  private String approveFor(Api at, Response refused) {
+    refused.expect(403);
+    String amount = refused.optional("$.amount");
+    String reference = refused.optional("$.reference");
+    return at.post(
             "/api/v1/approvals",
-            "{\"action\":\"%s\",\"amount\":%s,\"login\":\"%s\",\"password\":\"%s\"}"
-                .formatted(action, amount, adminEmail, ADMIN_PASSWORD))
+            "{\"action\":\"%s\",\"amount\":%s,\"reference\":%s,\"login\":\"%s\",\"password\":\"%s\"}"
+                .formatted(
+                    refused.string("$.action"),
+                    amount == null ? "null" : amount,
+                    reference == null ? "null" : "\"" + reference + "\"",
+                    adminEmail,
+                    ADMIN_PASSWORD))
         .expect(201)
         .string("$.data.token");
   }

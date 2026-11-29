@@ -78,7 +78,26 @@ public class ProblemAdvice {
 
   @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
   ResponseEntity<ProblemDetail> method(HttpRequestMethodNotSupportedException exception) {
-    return problem(405, "method_not_allowed", exception.getMessage(), null);
+    ResponseEntity<ProblemDetail> problem =
+        problem(405, "method_not_allowed", exception.getMessage(), null);
+    // RFC 9110 §15.5.6: a 405 names the methods the resource does support (QA-API-1).
+    java.util.Set<org.springframework.http.HttpMethod> allowed =
+        exception.getSupportedHttpMethods();
+    if (allowed == null || allowed.isEmpty()) {
+      return problem;
+    }
+    return ResponseEntity.status(problem.getStatusCode())
+        .headers(problem.getHeaders())
+        .allow(allowed.toArray(org.springframework.http.HttpMethod[]::new))
+        .body(problem.getBody());
+  }
+
+  /** An upload over the size limit (QA-FILES-1): 413, never a 500 logged as an error. */
+  @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+  ResponseEntity<ProblemDetail> tooLarge(
+      org.springframework.web.multipart.MaxUploadSizeExceededException exception) {
+    return problem(
+        413, "file_too_large", "The file is too large: a file may be up to 10 MB.", "file");
   }
 
   @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
@@ -170,7 +189,14 @@ public class ProblemAdvice {
 
   @ExceptionHandler(DataIntegrityViolationException.class)
   ResponseEntity<ProblemDetail> integrity(DataIntegrityViolationException exception) {
-    log.warn("Integrity violation: {}", exception.getMostSpecificCause().getMessage());
+    String cause = String.valueOf(exception.getMostSpecificCause().getMessage());
+    if (cause.contains("numeric field overflow") || cause.contains("value too long")) {
+      // A number or a text bigger than the column holds is a bad input, not a conflict
+      // (QA-FILES-1).
+      log.info("Value out of range: {}", cause);
+      return problem(422, "value_out_of_range", "A number or a text is too large.", null);
+    }
+    log.warn("Integrity violation: {}", cause);
     return problem(409, "conflict", "This conflicts with an existing record.", null);
   }
 
