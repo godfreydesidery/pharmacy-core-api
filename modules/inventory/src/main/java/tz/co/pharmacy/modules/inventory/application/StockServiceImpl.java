@@ -781,10 +781,12 @@ class StockServiceImpl implements StockService, ProductSnapshots {
     LocalDate expiry = null;
     if (product.expiryTracked()) {
       expiry = Checks.required(command.expiryDate(), "expiryDate");
-      if (expiry.isBefore(today())) {
+      if (!expiry.isAfter(today())) {
         throw Refusal.invalid(
             "batch_expired",
-            "The batch expired on " + expiry + "; it cannot be stocked.",
+            "The batch expires on "
+                + expiry
+                + " and may not be sold from that day; it cannot be stocked.",
             "expiryDate");
       }
     }
@@ -876,6 +878,38 @@ class StockServiceImpl implements StockService, ProductSnapshots {
   }
 
   /**
+   * When the stock is short because batches have reached their expiry date, says so (422
+   * stock_expired) instead of reporting a plain shortage: the expiry date is the first day a batch
+   * may not be sold, dispensed or moved for sale (owner's decision of 29 Nov 2026).
+   */
+  private void refuseExpired(UUID branch, ProductRecord product, int available, int quantity) {
+    List<StockLevel> held = levels.expiredAt(branch, product.getProductUid(), today());
+    int expired = held.stream().mapToInt(StockLevel::getQuantity).sum();
+    if (expired == 0) {
+      return;
+    }
+    String batches =
+        held.stream()
+            .map(l -> l.getBatch().getBatchNumber() + " (" + l.getBatch().getExpiryDate() + ")")
+            .distinct()
+            .collect(java.util.stream.Collectors.joining(", "));
+    throw Refusal.invalid(
+            "stock_expired",
+            (available == 0 ? "None" : "Only " + available)
+                + " of "
+                + product.getName()
+                + " can be sold or moved here: batch "
+                + batches
+                + " has reached its expiry date ("
+                + expired
+                + " held back). A batch may not be sold on or after its expiry date.")
+        .with("product", product.getName())
+        .with("available", available)
+        .with("requested", quantity)
+        .with("expired", expired);
+  }
+
+  /**
    * When the stock is short only because batches are quarantined for a recall, says so (422
    * batch_quarantined) instead of reporting a plain shortage.
    */
@@ -918,6 +952,7 @@ class StockServiceImpl implements StockService, ProductSnapshots {
     int available = sellable.stream().mapToInt(StockLevel::getQuantity).sum();
     if (available < quantity) {
       refuseQuarantined(branch, product, available, quantity);
+      refuseExpired(branch, product, available, quantity);
       throw Refusal.invalid(
               "insufficient_stock",
               "Only " + available + " of " + product.getName() + " are in stock at this branch.")
@@ -970,10 +1005,12 @@ class StockServiceImpl implements StockService, ProductSnapshots {
       chosen =
           units.lockAt(branch, product.getProductUid(), SerialStatus.IN_STOCK).stream()
               .filter(unit -> !unit.getBatch().isQuarantined())
+              .filter(unit -> !unit.getBatch().expiredOn(today()))
               .limit(quantity)
               .toList();
       if (chosen.size() < quantity) {
         refuseQuarantined(branch, product, chosen.size(), quantity);
+        refuseExpired(branch, product, chosen.size(), quantity);
         throw Refusal.invalid(
                 "insufficient_stock",
                 "Only "
@@ -993,6 +1030,16 @@ class StockServiceImpl implements StockService, ProductSnapshots {
           throw Refusal.invalid(
               "batch_quarantined",
               "Serial " + unit.getSerialNumber() + " is in a recalled batch.",
+              "serialNumbers");
+        }
+        if (unit.getBatch().expiredOn(today())) {
+          throw Refusal.invalid(
+              "stock_expired",
+              "Serial "
+                  + unit.getSerialNumber()
+                  + " is in a batch that reached its expiry date on "
+                  + unit.getBatch().getExpiryDate()
+                  + ".",
               "serialNumbers");
         }
       }

@@ -191,9 +191,9 @@ class StockQueriesImpl implements StockQueries {
     String expiryBranches = branchCondition("sl.branch_uid", branchUids, expiryParameters);
     Map<String, Object> expiry =
         jdbc.queryForMap(
-            "select count(distinct b.id) filter (where b.expiry_date >= ? and b.expiry_date <= ?)"
+            "select count(distinct b.id) filter (where b.expiry_date > ? and b.expiry_date <= ?)"
                 + " as expiring_soon,"
-                + " count(distinct b.id) filter (where b.expiry_date < ?) as expired"
+                + " count(distinct b.id) filter (where b.expiry_date <= ?) as expired"
                 + " from inventory.stock_levels sl join inventory.batches b on b.id = sl.batch_id"
                 + " where sl.quantity > 0 and "
                 + expiryBranches,

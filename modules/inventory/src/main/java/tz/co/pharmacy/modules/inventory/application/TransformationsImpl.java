@@ -169,8 +169,11 @@ class TransformationsImpl implements Transformations {
             "The output cannot outlive its inputs; the earliest input expires on " + earliest + ".",
             "output.expiryDate");
       }
-      if (expiry.isBefore(today())) {
-        throw Refusal.invalid("batch_expired", "That expiry date has passed.", "output.expiryDate");
+      if (!expiry.isAfter(today())) {
+        throw Refusal.invalid(
+            "batch_expired",
+            "That expiry date is today or has passed: a batch may not be sold from its expiry date.",
+            "output.expiryDate");
       }
     }
     String given = Checks.optionalText(out.batchNumber(), "output.batchNumber", 64);

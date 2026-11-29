@@ -17,13 +17,14 @@ public interface StockLevelRepository extends JpaRepository<StockLevel, Long> {
   /**
    * The branch's sellable stock of a product, locked for the rest of the transaction, earliest
    * expiry first (FEFO), or first in, first out for batches without expiry: two tills selling the
-   * last units wait for each other instead of both taking them.
+   * last units wait for each other instead of both taking them. A batch is not sellable on its
+   * expiry date ({@link Batch#expiredOn}).
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query(
       "select s from StockLevel s join fetch s.batch b"
           + " where s.branchUid = :branchUid and s.productUid = :productUid"
-          + " and s.quantity > 0 and (b.expiryDate is null or b.expiryDate >= :today)"
+          + " and s.quantity > 0 and (b.expiryDate is null or b.expiryDate > :today)"
           + " and b.quarantined = false"
           + " order by b.expiryDate asc nulls last, b.id")
   List<StockLevel> lockSellable(UUID branchUid, UUID productUid, LocalDate today);
@@ -69,7 +70,7 @@ public interface StockLevelRepository extends JpaRepository<StockLevel, Long> {
   @Query(
       "select s.productUid, sum(s.quantity) from StockLevel s join s.batch b"
           + " where s.branchUid = :branchUid and s.productUid in :productUids"
-          + " and (b.expiryDate is null or b.expiryDate >= :today) and b.quarantined = false"
+          + " and (b.expiryDate is null or b.expiryDate > :today) and b.quarantined = false"
           + " group by s.productUid")
   List<Object[]> sellableQuantities(UUID branchUid, Collection<UUID> productUids, LocalDate today);
 
@@ -86,6 +87,13 @@ public interface StockLevelRepository extends JpaRepository<StockLevel, Long> {
           + " and s.productUid = :productUid and s.quantity > 0 and b.quarantined = true"
           + " order by b.batchNumber")
   List<StockLevel> quarantinedAt(UUID branchUid, UUID productUid);
+
+  /** The product's stock at the branch in expired batches (expiry on or before {@code today}). */
+  @Query(
+      "select s from StockLevel s join fetch s.batch b where s.branchUid = :branchUid"
+          + " and s.productUid = :productUid and s.quantity > 0 and b.quarantined = false"
+          + " and b.expiryDate <= :today order by b.expiryDate, b.batchNumber")
+  List<StockLevel> expiredAt(UUID branchUid, UUID productUid, LocalDate today);
 
   /** The batch's quantity at the branch, read without a lock (a check before the write). */
   @Query(
