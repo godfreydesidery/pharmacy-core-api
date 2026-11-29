@@ -29,6 +29,14 @@ public interface Approvers {
   Approver verify(String login, String password, ClientInfo client);
 
   /**
+   * As {@link #verify(String, String, ClientInfo)}, with the approver's authenticator code: an
+   * approver whose account has two-factor must give it ({@code 422 approver_code_required}, {@code
+   * 422 invalid_code}). Wrong tries are limited per person asking ({@code 423
+   * approval_attempts_locked}).
+   */
+  Approver verify(String login, String password, String code, ClientInfo client);
+
+  /**
    * Whether the person asking may approve their own request here (the owner's decision of 24 Nov
    * 2026): they are the pharmacy's owner (an active member with the built-in Administrator role),
    * and no other active member holding {@code approvals.grant} at this branch exists. Read from the

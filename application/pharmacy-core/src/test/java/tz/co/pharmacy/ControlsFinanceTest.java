@@ -203,7 +203,7 @@ class ControlsFinanceTest extends IntegrationTest {
     Response back = books.put("/api/v1/finance/period-lock", lock(today.minusDays(8)));
     assertThat(back.expect(403).string("$.reason")).isEqualTo("approval_required");
     assertThat(back.string("$.action")).isEqualTo("PERIOD_UNLOCK");
-    String token = approve(books, "PERIOD_UNLOCK", 0, manager.signIn(), "Manager#2026x-strong");
+    String token = approve(books, back, 0, manager.signIn(), "Manager#2026x-strong");
     Response moved =
         books
             .put("/api/v1/finance/period-lock", lock(today.minusDays(8)), "X-Approval", token)
@@ -217,13 +217,9 @@ class ControlsFinanceTest extends IntegrationTest {
         .isEqualTo("approval_invalid");
 
     // Removing the lock is unlocking too.
-    assertThat(
-            books
-                .put("/api/v1/finance/period-lock", "{\"lockedThrough\":null}")
-                .expect(403)
-                .string("$.reason"))
-        .isEqualTo("approval_required");
-    String again = approve(books, "PERIOD_UNLOCK", 0, adminEmail, "Admin#2026x-strong");
+    Response removing = books.put("/api/v1/finance/period-lock", "{\"lockedThrough\":null}");
+    assertThat(removing.expect(403).string("$.reason")).isEqualTo("approval_required");
+    String again = approve(books, removing, 0, adminEmail, "Admin#2026x-strong");
     books
         .put("/api/v1/finance/period-lock", "{\"lockedThrough\":null}", "X-Approval", again)
         .expect(200);
@@ -337,8 +333,7 @@ class ControlsFinanceTest extends IntegrationTest {
     assertThat(refused.string("$.action")).isEqualTo("CREDIT_WRITE_OFF");
     assertThat(refused.read("$.amount", Double.class)).isEqualTo(1_500.0);
 
-    String small =
-        approve(admin, "CREDIT_WRITE_OFF", 500, manager.signIn(), "Manager#2026x-strong");
+    String small = approve(admin, refused, 500, manager.signIn(), "Manager#2026x-strong");
     assertThat(
             admin
                 .post(
@@ -351,8 +346,7 @@ class ControlsFinanceTest extends IntegrationTest {
                 .expect(403)
                 .string("$.reason"))
         .isEqualTo("approval_invalid");
-    String token =
-        approve(admin, "CREDIT_WRITE_OFF", 1500, manager.signIn(), "Manager#2026x-strong");
+    String token = approve(admin, refused, 1500, manager.signIn(), "Manager#2026x-strong");
     admin
         .post(
             "/api/v1/receivables/write-offs",
@@ -461,13 +455,20 @@ class ControlsFinanceTest extends IntegrationTest {
     return "{\"lockedThrough\":\"%s\"}".formatted(through);
   }
 
+  /** An approval of the request {@code refused} asked for: its action and reference (QA-APPR-1). */
   private static String approve(
-      Api requester, String action, double amount, String login, String password) {
+      Api requester, Response refused, double amount, String login, String password) {
+    String reference = refused.optional("$.reference");
     return requester
         .post(
             "/api/v1/approvals",
-            "{\"action\":\"%s\",\"amount\":%s,\"login\":\"%s\",\"password\":\"%s\"}"
-                .formatted(action, amount, login, password))
+            "{\"action\":\"%s\",\"amount\":%s,\"reference\":%s,\"login\":\"%s\",\"password\":\"%s\"}"
+                .formatted(
+                    refused.string("$.action"),
+                    amount,
+                    reference == null ? "null" : "\"" + reference + "\"",
+                    login,
+                    password))
         .expect(201)
         .string("$.data.token");
   }
