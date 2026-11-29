@@ -128,7 +128,7 @@ class SubscriptionPlansTest extends IntegrationTest {
     // Paying the invoice reactivates the pharmacy for the invoiced period.
     root.post(
             "/api/v1/platform/subscriptions/invoices/" + invoice + "/payments",
-            "{\"method\":\"MOBILE_MONEY\",\"reference\":\"MPESA-SUB-1\"}")
+            "{\"amount\":50000,\"method\":\"MOBILE_MONEY\",\"reference\":\"MPESA-SUB-1\"}")
         .expect(200);
     sub = root.get("/api/v1/platform/tenants/" + tenant + "/subscription").expect(200);
     assertThat(sub.string("$.data.status")).isEqualTo("ACTIVE");

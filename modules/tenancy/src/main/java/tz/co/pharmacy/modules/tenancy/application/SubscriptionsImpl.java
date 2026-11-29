@@ -69,6 +69,8 @@ class SubscriptionsImpl implements Subscriptions, Entitlements, SubscriptionPaym
   private final int graceDays;
   private final int invoiceDaysBefore;
 
+  private final boolean futureRunsAllowed;
+
   SubscriptionsImpl(
       PlanRepository plans,
       SubscriptionRepository subscriptions,
@@ -81,7 +83,12 @@ class SubscriptionsImpl implements Subscriptions, Entitlements, SubscriptionPaym
       Clock clock,
       @Value("${pharmacy.subscriptions.trial-plan:PRO}") String trialPlan,
       @Value("${pharmacy.subscriptions.grace-days:7}") int graceDays,
-      @Value("${pharmacy.subscriptions.invoice-days-before:7}") int invoiceDaysBefore) {
+      @Value("${pharmacy.subscriptions.invoice-days-before:7}") int invoiceDaysBefore,
+      @Value("${pharmacy.subscriptions.future-runs:false}") boolean futureRuns,
+      org.springframework.core.env.Environment environment) {
+    // The test suite plays a subscription's months ahead of the real date (future-runs, honoured
+    // in the test profile only); nothing else may.
+    this.futureRunsAllowed = futureRuns && environment.matchesProfiles("test");
     this.plans = plans;
     this.subscriptions = subscriptions;
     this.invoices = invoices;
@@ -378,7 +385,33 @@ class SubscriptionsImpl implements Subscriptions, Entitlements, SubscriptionPaym
                     + ".",
                 "invoiceUid");
           }
-          if (amount != null && amount.compareTo(invoice.getAmount()) < 0) {
+          // QA-BILL-2/3: a payment states its amount, which must be the invoice's: no amount, a
+          // part payment or an overpayment is refused (the excess would have no record), and
+          // money cannot be dated in the future.
+          if (amount == null || amount.signum() <= 0) {
+            throw Refusal.invalid(
+                "amount_required", "Enter the amount paid, as on the receipt.", "amount");
+          }
+          java.time.LocalDate day = paidOn == null ? today() : paidOn;
+          if (day.isAfter(today())) {
+            throw Refusal.invalid(
+                "paid_on_in_future", "A payment cannot be dated after today.", "paidOn");
+          }
+          if (amount.compareTo(invoice.getAmount()) > 0) {
+            throw Refusal.invalid(
+                    "payment_over",
+                    "The invoice is "
+                        + invoice.getCurrency()
+                        + " "
+                        + invoice.getAmount().toPlainString()
+                        + "; record the payment for that amount and refund or credit the rest"
+                        + " outside the invoice.",
+                    "amount")
+                .with("paid", amount)
+                .with("total", invoice.getAmount())
+                .with("currency", invoice.getCurrency());
+          }
+          if (amount.compareTo(invoice.getAmount()) < 0) {
             throw Refusal.invalid(
                     "payment_short",
                     "The invoice is "
@@ -391,7 +424,7 @@ class SubscriptionsImpl implements Subscriptions, Entitlements, SubscriptionPaym
                 .with("total", invoice.getAmount())
                 .with("currency", invoice.getCurrency());
           }
-          invoice.pay(paidOn == null ? today() : paidOn, how, ref);
+          invoice.pay(day, how, ref);
           Subscription s = required(invoice.getTenantUid());
           s.paid(invoice.getPeriodStart(), invoice.getPeriodEnd());
           liftUnpaidSuspension(invoice.getTenantUid());
@@ -427,6 +460,15 @@ class SubscriptionsImpl implements Subscriptions, Entitlements, SubscriptionPaym
 
   @Override
   public List<String> runLifecycle(LocalDate today, UUID tenantUid) {
+    // QA-BILL-1: the lifecycle runs as of today (the application clock, the simulated one in the
+    // sim profile), or a past day to catch up; never a future day, which would invoice early,
+    // mark pharmacies past due and suspend them. Only the test profile plays months ahead.
+    if (today != null && today.isAfter(today()) && !futureRunsAllowed) {
+      throw Refusal.invalid(
+          "as_of_in_future",
+          "The lifecycle runs as of today or an earlier day, not " + today + ".",
+          "asOf");
+    }
     return lifecycle(today, tenantUid, new JobRun(LIFECYCLE_JOB));
   }
 

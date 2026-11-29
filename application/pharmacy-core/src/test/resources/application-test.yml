@@ -27,6 +27,10 @@ pharmacy:
     root-password: "Root#Test2026"
   seed:
     demo: false
+  subscriptions:
+    # The lifecycle tests run a subscription's months ahead of the real date. Honoured in the test
+    # profile only; everywhere else a future asOf is refused (QA-BILL-1).
+    future-runs: true
   tenancy:
     # New pharmacies require an open till shift to sell (production default). Tests sell at once;
     # those about shifts switch it on with PUT /settings.
