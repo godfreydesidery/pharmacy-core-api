@@ -1,7 +1,5 @@
 package tz.co.pharmacy.delivery.api.v1.admin;
 
-import jakarta.servlet.http.HttpServletResponse;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -19,9 +17,7 @@ import tz.co.pharmacy.delivery.api.ApiResponse;
 import tz.co.pharmacy.modules.access.ports.inbound.Permissions;
 import tz.co.pharmacy.modules.files.ports.inbound.Archives;
 import tz.co.pharmacy.modules.files.ports.inbound.DownloadLink;
-import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantData;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantService;
-import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantStatus;
 import tz.co.pharmacy.platform.kernel.Refusal;
 import tz.co.pharmacy.platform.persistence.TenantContext;
 import tz.co.pharmacy.platform.persistence.exports.DataExportJobs;
@@ -34,32 +30,27 @@ import tz.co.pharmacy.platform.persistence.exports.DataExportJobs;
  * <p>The export is a background job: {@code POST} starts it (202, one at a time per pharmacy, 409
  * export_running), {@code GET /{uid}} tells how it is going and, once READY, gives a signed
  * download link valid {@code pharmacy.exports.link-ttl} (15 minutes); ask again for a fresh one.
- * The file is kept {@code pharmacy.exports.keep} (7 days). The old synchronous {@code GET} stays
- * while the web app moves over; it is built the same way, then sent.
+ * The file is kept {@code pharmacy.exports.keep} (7 days). The old synchronous {@code GET} is gone
+ * (QA-PERF-2): a large pharmacy took minutes before its first byte and held a request thread and a
+ * database connection all that time.
  */
 @RestController
 @RequestMapping("/api/v1/data-export")
 public class DataExportHandler {
 
-  private final TenantData data;
   private final TenantService tenants;
   private final DataExportJobs jobs;
   private final Archives archives;
-  private final Clock clock;
   private final Duration linkTtl;
 
   public DataExportHandler(
-      TenantData data,
       TenantService tenants,
       DataExportJobs jobs,
       Archives archives,
-      Clock clock,
       @Value("${pharmacy.exports.link-ttl:PT15M}") Duration linkTtl) {
-    this.data = data;
     this.tenants = tenants;
     this.jobs = jobs;
     this.archives = archives;
-    this.clock = clock;
     this.linkTtl = linkTtl;
   }
 
@@ -82,18 +73,11 @@ public class DataExportHandler {
 
   @PostMapping
   @ResponseStatus(HttpStatus.ACCEPTED)
-  @Access(scope = AccessScope.TENANT, permission = Permissions.SETTINGS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.SETTINGS_MANAGE, stepUp = true)
   public ApiResponse<DataExportView> start() {
-    UUID tenantUid = TenantContext.requireTenant();
-    tenants
-        .find(tenantUid)
-        .filter(tenant -> tenant.status() == TenantStatus.ERASED)
-        .ifPresent(
-            erased -> {
-              throw Refusal.invalid("erased", "The pharmacy's data is already erased.", "status");
-            });
-    DataExportJobs.Job job = jobs.start(tenantUid, DataExportJobs.Mode.STORED);
-    return ApiResponse.ok(view(job, null), "Export started");
+    return ApiResponse.ok(
+        FullExports.view(FullExports.start(tenants, jobs, TenantContext.requireTenant()), null),
+        "Export started");
   }
 
   @GetMapping("/{uid}")
@@ -108,34 +92,6 @@ public class DataExportHandler {
         "READY".equals(job.status()) && job.fileUid() != null
             ? archives.link(job.fileUid(), linkTtl)
             : null;
-    return ApiResponse.ok(view(job, link), "Export " + job.status().toLowerCase());
-  }
-
-  /**
-   * The old synchronous download, kept while the web app moves to {@code POST} and polling. Built
-   * the same way (short transactions, one export at a time), then sent.
-   */
-  @GetMapping
-  @Access(scope = AccessScope.TENANT, permission = Permissions.SETTINGS_MANAGE)
-  public void export(HttpServletResponse response) {
-    UUID tenantUid = TenantContext.requireTenant();
-    DataExports.write(data, tenants, clock, tenantUid, response);
-  }
-
-  private static DataExportView view(DataExportJobs.Job job, DownloadLink link) {
-    return new DataExportView(
-        job.uid(),
-        job.status(),
-        job.requestedAt(),
-        job.requestedBy(),
-        job.startedAt(),
-        job.finishedAt(),
-        job.expiresAt(),
-        job.sizeBytes(),
-        link == null ? null : link.url(),
-        link == null ? null : link.expiresAt(),
-        "FAILED".equals(job.status())
-            ? "The export could not be prepared; start a new one."
-            : null);
+    return ApiResponse.ok(FullExports.view(job, link), "Export " + job.status().toLowerCase());
   }
 }

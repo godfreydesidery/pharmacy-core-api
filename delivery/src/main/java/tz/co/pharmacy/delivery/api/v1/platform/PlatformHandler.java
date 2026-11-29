@@ -2,7 +2,6 @@ package tz.co.pharmacy.delivery.api.v1.platform;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -22,21 +21,26 @@ import tz.co.pharmacy.delivery.api.Access;
 import tz.co.pharmacy.delivery.api.AccessScope;
 import tz.co.pharmacy.delivery.api.ApiResponse;
 import tz.co.pharmacy.delivery.api.Pages;
+import tz.co.pharmacy.delivery.api.v1.admin.DataExportHandler;
+import tz.co.pharmacy.delivery.api.v1.admin.FullExports;
 import tz.co.pharmacy.delivery.edge.EdgeFilter;
 import tz.co.pharmacy.modules.access.ports.inbound.NewUserCommand;
 import tz.co.pharmacy.modules.access.ports.inbound.PasswordResetService;
 import tz.co.pharmacy.modules.access.ports.inbound.Permissions;
 import tz.co.pharmacy.modules.access.ports.inbound.UserAdministration;
 import tz.co.pharmacy.modules.access.ports.inbound.UserView;
+import tz.co.pharmacy.modules.files.ports.inbound.Archives;
+import tz.co.pharmacy.modules.files.ports.inbound.DownloadLink;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.BranchCommand;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.ChangeTenantCommand;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.PlatformCounts;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.RegisterTenantCommand;
-import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantData;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantService;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantView;
 import tz.co.pharmacy.platform.kernel.Page;
 import tz.co.pharmacy.platform.kernel.Refusal;
+import tz.co.pharmacy.platform.persistence.TenantContext;
+import tz.co.pharmacy.platform.persistence.exports.DataExportJobs;
 
 /** The root administrator's console: tenants and root administrators. */
 @RestController
@@ -48,10 +52,11 @@ public class PlatformHandler {
   private final UserAdministration users;
   private final PasswordResetService passwordResets;
   private final tz.co.pharmacy.modules.tenancy.ports.inbound.Subscriptions subscriptions;
-  private final TenantData data;
-  private final java.time.Clock clock;
   private final int eraseAfterDays;
   private final tz.co.pharmacy.delivery.edge.EdgeAccessCache accessCache;
+  private final DataExportJobs exportJobs;
+  private final Archives archives;
+  private final java.time.Duration exportLinkTtl;
 
   public PlatformHandler(
       TenantService tenants,
@@ -59,13 +64,15 @@ public class PlatformHandler {
       UserAdministration users,
       PasswordResetService passwordResets,
       tz.co.pharmacy.modules.tenancy.ports.inbound.Subscriptions subscriptions,
-      TenantData data,
-      java.time.Clock clock,
       tz.co.pharmacy.delivery.edge.EdgeAccessCache accessCache,
+      DataExportJobs exportJobs,
+      Archives archives,
+      @Value("${pharmacy.exports.link-ttl:PT15M}") java.time.Duration exportLinkTtl,
       @Value("${pharmacy.tenancy.erase-after-days:30}") int eraseAfterDays) {
+    this.exportJobs = exportJobs;
+    this.archives = archives;
+    this.exportLinkTtl = exportLinkTtl;
     this.accessCache = accessCache;
-    this.data = data;
-    this.clock = clock;
     this.eraseAfterDays = eraseAfterDays;
     this.subscriptions = subscriptions;
     this.tenants = tenants;
@@ -85,7 +92,7 @@ public class PlatformHandler {
 
   @PostMapping("/tenants")
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<RegisteredResponse> register(@RequestBody RegisterTenantRequest body) {
     if (body == null) {
       throw Refusal.malformed("A tenant is required.");
@@ -124,7 +131,7 @@ public class PlatformHandler {
 
   /** The code never changes; the currency only until the pharmacy has posted anything. */
   @PutMapping("/tenants/{tenantUid}")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<TenantView> change(
       @PathVariable UUID tenantUid, @RequestBody ChangeTenantRequest body) {
     if (body == null) {
@@ -157,7 +164,7 @@ public class PlatformHandler {
   }
 
   @PostMapping("/tenants/{tenantUid}/suspend")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<TenantView> suspend(
       @PathVariable UUID tenantUid, @RequestBody(required = false) ReasonRequest body) {
     tz.co.pharmacy.modules.tenancy.ports.inbound.SuspensionKind kind =
@@ -173,7 +180,7 @@ public class PlatformHandler {
   }
 
   @PostMapping("/tenants/{tenantUid}/reactivate")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<TenantView> reactivate(@PathVariable UUID tenantUid) {
     TenantView tenant = tenants.reactivate(tenantUid);
     // Its subscription goes on too, or the lifecycle would never invoice it again.
@@ -186,7 +193,7 @@ public class PlatformHandler {
    * cooling-off ({@code pharmacy.tenancy.erase-after-days}, 30 by default) it may be erased.
    */
   @PostMapping("/tenants/{tenantUid}/close")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<TenantView> close(
       @PathVariable UUID tenantUid, @RequestBody(required = false) ReasonRequest body) {
     TenantView tenant =
@@ -196,7 +203,7 @@ public class PlatformHandler {
   }
 
   @PostMapping("/tenants/{tenantUid}/reopen")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<TenantView> reopen(@PathVariable UUID tenantUid) {
     TenantView tenant = tenants.reopen(tenantUid);
     subscriptions.resumeAfterReactivation(tenantUid);
@@ -205,7 +212,7 @@ public class PlatformHandler {
 
   /** A dispute, a regulator's or a court's order: the data may not be erased while it holds. */
   @PostMapping("/tenants/{tenantUid}/legal-hold")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<TenantView> legalHold(
       @PathVariable UUID tenantUid, @RequestBody(required = false) ReasonRequest body) {
     return ApiResponse.ok(
@@ -219,7 +226,7 @@ public class PlatformHandler {
    * root_approval_required here.
    */
   @DeleteMapping("/tenants/{tenantUid}/legal-hold")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<TenantView> liftLegalHold(@PathVariable UUID tenantUid) {
     throw secondRootAdmin(tz.co.pharmacy.platform.approval.RootApprovals.LIFT_LEGAL_HOLD);
   }
@@ -232,11 +239,37 @@ public class PlatformHandler {
         .with("action", action);
   }
 
-  @GetMapping("/tenants/{tenantUid}/export")
+  /**
+   * The root console takes a pharmacy's data out the way its admin does (QA-PERF-2): {@code POST}
+   * starts a background export (202; 409 export_running while one is open), {@code GET
+   * /{exportUid}} tells how it is going and, once READY, gives a signed download link. It used to
+   * be a synchronous download that held a request for minutes on a large pharmacy.
+   */
+  @PostMapping("/tenants/{tenantUid}/export")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
+  public ApiResponse<DataExportHandler.DataExportView> export(@PathVariable UUID tenantUid) {
+    tenants
+        .find(tenantUid)
+        .orElseThrow(() -> Refusal.notFound("tenant_not_found", "No such pharmacy."));
+    DataExportJobs.Job job = FullExports.start(tenants, exportJobs, tenantUid);
+    return ApiResponse.ok(FullExports.view(job, null), "Export started");
+  }
+
+  @GetMapping("/tenants/{tenantUid}/export/{exportUid}")
   @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
-  public void export(@PathVariable UUID tenantUid, HttpServletResponse response) {
-    tz.co.pharmacy.delivery.api.v1.admin.DataExports.write(
-        data, tenants, clock, tenantUid, response);
+  public ApiResponse<DataExportHandler.DataExportView> exportStatus(
+      @PathVariable UUID tenantUid, @PathVariable UUID exportUid) {
+    DataExportJobs.Job job =
+        exportJobs
+            .find(tenantUid, exportUid)
+            .filter(found -> found.mode() == DataExportJobs.Mode.STORED)
+            .orElseThrow(() -> Refusal.notFound("export_not_found", "No such export."));
+    DownloadLink link =
+        "READY".equals(job.status()) && job.fileUid() != null
+            ? TenantContext.callAs(tenantUid, () -> archives.link(job.fileUid(), exportLinkTtl))
+            : null;
+    return ApiResponse.ok(FullExports.view(job, link), "Export " + job.status().toLowerCase());
   }
 
   /**
@@ -245,7 +278,7 @@ public class PlatformHandler {
    * another approves. 403 root_approval_required here.
    */
   @PostMapping("/tenants/{tenantUid}/erase")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<ErasedResponse> erase(
       @PathVariable UUID tenantUid, @RequestBody(required = false) EraseRequest body) {
     throw secondRootAdmin(tz.co.pharmacy.platform.approval.RootApprovals.ERASE_TENANT);
@@ -259,7 +292,7 @@ public class PlatformHandler {
 
   @PostMapping("/root-admins")
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<UserView> createRootAdmin(@RequestBody AdminRequest body) {
     return ApiResponse.created(
         users.createRootAdmin(
@@ -268,7 +301,7 @@ public class PlatformHandler {
   }
 
   @PostMapping("/root-admins/{userUid}/deactivate")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<UserView> deactivateRootAdmin(@PathVariable UUID userUid) {
     UserView deactivated = users.setRootAdminActive(userUid, false);
     accessCache.forgetUser(userUid);
@@ -276,7 +309,7 @@ public class PlatformHandler {
   }
 
   @PostMapping("/root-admins/{userUid}/reactivate")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<UserView> reactivateRootAdmin(@PathVariable UUID userUid) {
     return ApiResponse.ok(
         users.setRootAdminActive(userUid, true), "Root administrator reactivated");
@@ -284,7 +317,7 @@ public class PlatformHandler {
 
   /** Takes away root rights; the account stays for any pharmacy memberships. */
   @DeleteMapping("/root-admins/{userUid}")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<Void> removeRootAdmin(@PathVariable UUID userUid) {
     users.removeRootAdmin(userUid);
     accessCache.forgetUser(userUid);
@@ -293,7 +326,7 @@ public class PlatformHandler {
 
   /** Emails the root administrator a password-reset link. */
   @PostMapping("/root-admins/{userUid}/password-reset")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<Void> resetRootAdminPassword(
       @PathVariable UUID userUid, HttpServletRequest request) {
     UserView admin =

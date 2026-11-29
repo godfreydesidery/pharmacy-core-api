@@ -142,14 +142,15 @@ class ErasureTest extends IntegrationTest {
                 .expect(403)
                 .string("$.reason"))
         .isEqualTo("tenant_closed");
-    Map<String, String> zip = unzip(leaving.admin().download("/api/v1/data-export"));
+    Map<String, String> zip = unzip(leaving.admin().fullExport("/api/v1/data-export"));
     assertThat(zip).containsKeys("manifest.json", "sales/sales.csv", "access/users.csv");
     assertThat(zip.get("partners/customers.csv")).contains("\"Asha, \"\"Mama\"\" Juma\"");
     assertThat(zip.keySet()).anyMatch(name -> name.startsWith("files/") && name.endsWith(".pdf"));
     assertThat(String.join("\n", zip.values())).doesNotContain("password_hash", "token_hash");
     assertThat(zip.get("access/users.csv")).contains(leaving.code().toLowerCase() + "@test.local");
-    // The root console exports the same.
-    assertThat(unzip(root.download(tenants + "/export"))).containsKey("manifest.json");
+    // The root console exports the same, as a background job too (QA-PERF-2).
+    root.get(tenants + "/export").expect(405);
+    assertThat(unzip(root.fullExport(tenants + "/export"))).containsKey("manifest.json");
 
     // Still cooling off.
     assertThat(

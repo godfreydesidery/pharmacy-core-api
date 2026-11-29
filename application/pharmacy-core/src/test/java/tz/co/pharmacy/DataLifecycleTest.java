@@ -218,7 +218,7 @@ class DataLifecycleTest extends IntegrationTest {
     assertThat(p.admin().get("/api/v1/customers/export?format=csv").expect(200).body())
         .contains("\"'=HYPERLINK(")
         .contains("\"'+255700000131\"");
-    Map<String, String> zip = unzip(p.admin().download("/api/v1/data-export"));
+    Map<String, String> zip = unzip(p.admin().fullExport("/api/v1/data-export"));
     assertThat(zip.get("partners/customers.csv")).contains("'=HYPERLINK(");
   }
 
@@ -251,7 +251,8 @@ class DataLifecycleTest extends IntegrationTest {
     Api till = p.anonymous().as(p.anonymous().signIn(cashier.signIn(), "Cashier#2026x-strong"));
     till.in(p.uid(), null).post("/api/v1/data-export", "{}").expect(403);
 
-    // One at a time: while one is open, a second (or the old download) is refused.
+    // One at a time: while one is open, a second is refused. The old synchronous download is gone
+    // (QA-PERF-2).
     String open = UUID.randomUUID().toString();
     sql(
         p.uid(),
@@ -263,8 +264,7 @@ class DataLifecycleTest extends IntegrationTest {
     Api.Response busy = admin.post("/api/v1/data-export", "{}").expect(409);
     assertThat(busy.string("$.reason")).isEqualTo("export_running");
     assertThat(busy.string("$.uid")).isEqualTo(open);
-    assertThat(admin.get("/api/v1/data-export").expect(409).string("$.reason"))
-        .isEqualTo("export_running");
+    admin.get("/api/v1/data-export").expect(405);
     sql(p.uid(), "update platform.data_exports set status = 'FAILED' where uid = ?::uuid", open);
 
     // Started: 202 at once; the worker builds it; then a link valid 15 minutes.
