@@ -26,13 +26,19 @@ class AccountLocksImpl implements AccountLocks {
   private final UserRepository users;
   private final AuditLog audit;
   private final Clock clock;
+  private final SignInGuard guard;
 
   AccountLocksImpl(
-      MembershipRepository memberships, UserRepository users, AuditLog audit, Clock clock) {
+      MembershipRepository memberships,
+      UserRepository users,
+      AuditLog audit,
+      Clock clock,
+      SignInGuard guard) {
     this.memberships = memberships;
     this.users = users;
     this.audit = audit;
     this.clock = clock;
+    this.guard = guard;
   }
 
   @Override
@@ -90,6 +96,7 @@ class AccountLocksImpl implements AccountLocks {
     }
     boolean wasLocked = user.lockedAt(clock.instant());
     user.unlock();
+    guard.forgetAccount(user.getUid());
     audit.record("ACCOUNT_UNLOCKED", "User", user.getUid(), null, Map.of("wasLocked", wasLocked));
   }
 }

@@ -57,6 +57,13 @@ public class User extends MutableEntity {
   private Instant firstFailedAt;
   private Instant lockedUntil;
 
+  /**
+   * The client address (its SHA-256) whose failures locked the account, or null when the lock holds
+   * for every address (QA-AUTH-4): someone guessing from one place cannot lock the owner out of
+   * signing in from the till.
+   */
+  private String lockedIpHash;
+
   /** The WebAuthn user handle (base64url of 32 random bytes), set with the first passkey. */
   private String webauthnUserHandle;
 
@@ -204,6 +211,37 @@ public class User extends MutableEntity {
   }
 
   /**
+   * Whether the account is locked at {@code at} for a client whose address hashes to {@code
+   * ipHash}: a lock set by one address's failures does not stop another address (QA-AUTH-4); an
+   * unknown address, or a lock for every address, does.
+   */
+  public boolean lockedAt(Instant at, String ipHash) {
+    if (!lockedAt(at)) {
+      return false;
+    }
+    return lockedIpHash == null || ipHash == null || lockedIpHash.equals(ipHash);
+  }
+
+  /**
+   * As {@link #failedSignIn(Instant, int, Duration, Duration)}, noting which client address the
+   * failures came from: the lock then holds for that address only, unless {@code ipHash} is null.
+   */
+  public boolean failedSignIn(
+      Instant at, int maxFailures, Duration window, Duration lockFor, String ipHash) {
+    boolean locked = failedSignIn(at, maxFailures, window, lockFor);
+    if (locked) {
+      lockedIpHash = ipHash;
+    }
+    return locked;
+  }
+
+  /** Locks the account for every client address until {@code until}. */
+  public void lockEverywhere(Instant until) {
+    lockedUntil = until;
+    lockedIpHash = null;
+  }
+
+  /**
    * Counts a failed sign-in in a window of {@code window}; at {@code maxFailures} the account locks
    * for {@code lockFor}. Returns whether this failure locked it.
    */
@@ -224,6 +262,7 @@ public class User extends MutableEntity {
 
   public void unlock() {
     lockedUntil = null;
+    lockedIpHash = null;
     failedSignIns = 0;
     firstFailedAt = null;
   }

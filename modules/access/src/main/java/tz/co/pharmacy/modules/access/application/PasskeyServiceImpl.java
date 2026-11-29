@@ -280,7 +280,7 @@ class PasskeyServiceImpl implements PasskeyService {
     if (!user.isActive()) {
       throw rejected();
     }
-    guard.checkAccount(user, user.getEmail(), now);
+    guard.checkAccount(user, user.getEmail(), from == null ? null : from.ip(), now);
     return issuer.issue(user, from, "PASSKEY");
   }
 
