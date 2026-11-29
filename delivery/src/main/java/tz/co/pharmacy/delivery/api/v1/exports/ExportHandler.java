@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tz.co.pharmacy.delivery.api.Access;
 import tz.co.pharmacy.delivery.api.AccessScope;
+import tz.co.pharmacy.delivery.api.CostFields;
 import tz.co.pharmacy.delivery.api.Spreadsheet;
 import tz.co.pharmacy.delivery.api.Spreadsheet.Column;
 import tz.co.pharmacy.modules.catalogue.ports.inbound.CatalogueService;
@@ -127,7 +128,7 @@ public class ExportHandler {
         format,
         lang,
         calendar.zone(),
-        PRODUCTS,
+        CostFields.columns(PRODUCTS),
         Spreadsheet.all(page -> catalogue.products(filter, page)));
   }
 
@@ -165,7 +166,7 @@ public class ExportHandler {
         format,
         lang,
         calendar.zone(),
-        columns,
+        CostFields.columns(columns),
         Spreadsheet.all(page -> stock.stock(filter, page)));
   }
 
@@ -189,7 +190,7 @@ public class ExportHandler {
         format,
         lang,
         calendar.zone(),
-        columns,
+        CostFields.columns(columns),
         Spreadsheet.all(page -> stock.expiring(ExecutionContext.reportBranches(), days, page)));
   }
 
@@ -241,7 +242,8 @@ public class ExportHandler {
   @GetMapping("/customers/export")
   @Access(
       scope = AccessScope.TENANT,
-      allOf = {"partners.view", "data.export"})
+      allOf = {"partners.view", "data.export"},
+      stepUp = true)
   public ResponseEntity<byte[]> customers(
       @RequestParam(required = false) String q,
       @RequestParam(required = false) String type,
