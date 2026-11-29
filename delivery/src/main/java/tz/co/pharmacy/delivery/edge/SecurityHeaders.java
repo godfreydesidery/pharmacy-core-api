@@ -19,7 +19,12 @@ final class SecurityHeaders {
         "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    if (EdgeFilter.path(request).startsWith(EdgeFilter.AUTH_PREFIX)) {
+    // HTTPS only from the first visit on (QA-OPS-5): the API may be reached on its own domain, not
+    // only through the web app's proxy, which already sends it. Browsers ignore it over plain HTTP.
+    response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    if (EdgeFilter.path(request).startsWith(EdgeFilter.AUTH_PREFIX)
+        || request.getHeader("Authorization") != null) {
+      // A signed-in answer is the person's own data: no shared or browser cache keeps it.
       response.setHeader("Cache-Control", "no-store");
     }
   }

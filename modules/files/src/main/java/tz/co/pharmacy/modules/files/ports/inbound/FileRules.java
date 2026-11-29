@@ -59,6 +59,54 @@ public final class FileRules {
     return type;
   }
 
+  /** How many first bytes {@link #matches} needs. */
+  public static final int SIGNATURE_LENGTH = 12;
+
+  /**
+   * Whether the file's first bytes are those of {@code contentType} (QA-FILES-2, OWASP ASVS 5.0
+   * V5.2.2): PNG {@code 89 50 4E 47 0D 0A 1A 0A}, JPEG {@code FF D8 FF}, WebP {@code RIFF....WEBP},
+   * PDF {@code %PDF-}. A file whose bytes are something else (an HTML page named .png) is refused.
+   */
+  public static boolean matches(String contentType, byte[] head, int length) {
+    if (head == null) {
+      return false;
+    }
+    return switch (contentType) {
+      case "image/png" -> starts(head, length, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
+      case "image/jpeg" -> starts(head, length, 0xFF, 0xD8, 0xFF);
+      case "image/webp" ->
+          starts(head, length, 'R', 'I', 'F', 'F')
+              && length >= 12
+              && head[8] == 'W'
+              && head[9] == 'E'
+              && head[10] == 'B'
+              && head[11] == 'P';
+      case "application/pdf" -> starts(head, length, '%', 'P', 'D', 'F', '-');
+      default -> false;
+    };
+  }
+
+  /** 415 content_mismatch: the bytes are not the declared type. */
+  public static Refusal mismatch() {
+    return new Refusal(
+        RefusalKind.UNSUPPORTED_MEDIA_TYPE,
+        "content_mismatch",
+        "The file's content is not the type it claims to be (PNG, JPEG, WebP or PDF).",
+        "file");
+  }
+
+  private static boolean starts(byte[] head, int length, int... signature) {
+    if (length < signature.length) {
+      return false;
+    }
+    for (int i = 0; i < signature.length; i++) {
+      if ((head[i] & 0xFF) != signature[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** The size, or 413 file_too_large / 422 invalid_size. */
   public static long size(long size) {
     if (size <= 0) {

@@ -97,6 +97,18 @@ class FilesService implements Files {
       throw new Refusal(
           RefusalKind.PAYLOAD_TOO_LARGE, "file_too_large", "A file may be at most 10 MB.", "size");
     }
+    byte[] head = new byte[FileRules.SIGNATURE_LENGTH];
+    int read;
+    try (InputStream content = storage.get(file.getStorageKey())) {
+      read = content.readNBytes(head, 0, head.length);
+    } catch (IOException exception) {
+      throw new UncheckedIOException(exception);
+    }
+    if (!FileRules.matches(file.getContentType(), head, read)) {
+      deletions.delete(file.getStorageKey(), "content not of its declared type");
+      file.markDeleted();
+      throw FileRules.mismatch();
+    }
     String sha256;
     try (InputStream content = storage.get(file.getStorageKey())) {
       sha256 = digest(content);
@@ -110,9 +122,21 @@ class FilesService implements Files {
   @Override
   @Transactional
   public FileView uploadDirect(UploadCommand command, InputStream content) {
+    java.io.PushbackInputStream checked =
+        new java.io.PushbackInputStream(content, FileRules.SIGNATURE_LENGTH);
+    byte[] head = new byte[FileRules.SIGNATURE_LENGTH];
+    try {
+      int read = checked.readNBytes(head, 0, head.length);
+      if (!FileRules.matches(FileRules.contentType(command.contentType()), head, read)) {
+        throw FileRules.mismatch();
+      }
+      checked.unread(head, 0, read);
+    } catch (IOException exception) {
+      throw new UncheckedIOException(exception);
+    }
     StoredFile file = files.save(newFile(command));
     MessageDigest digest = sha256();
-    try (DigestInputStream hashing = new DigestInputStream(content, digest)) {
+    try (DigestInputStream hashing = new DigestInputStream(checked, digest)) {
       storage.put(file.getStorageKey(), file.getContentType(), hashing, file.getSizeBytes());
     } catch (IOException exception) {
       throw new UncheckedIOException(exception);
