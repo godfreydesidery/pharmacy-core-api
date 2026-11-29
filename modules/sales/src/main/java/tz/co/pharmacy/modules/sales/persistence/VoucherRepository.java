@@ -18,6 +18,11 @@ public interface VoucherRepository
   @Query("select v from Voucher v where upper(v.code) = upper(:code)")
   Optional<Voucher> lockByCode(String code);
 
+  /** The voucher with this uid, locked (QA-FIN-2: no scan of every voucher). */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select v from Voucher v where v.uid = :uid")
+  Optional<Voucher> lockByUid(java.util.UUID uid);
+
   boolean existsByCodeIgnoreCase(String code);
 
   List<Voucher> findTop200ByOrderByIdDesc();

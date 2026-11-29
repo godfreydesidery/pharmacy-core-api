@@ -91,6 +91,14 @@ public interface Ledger {
       java.math.BigDecimal net,
       java.math.BigDecimal vat);
 
+  /** A voucher voided with money on it: Dr 2300 / Cr 4200; idempotent per voucher (QA-FIN-2). */
+  void postVoucherVoided(
+      java.util.UUID voucherUid,
+      String code,
+      java.util.UUID branchUid,
+      java.time.LocalDate date,
+      java.math.BigDecimal balance);
+
   /** A voucher sold: Dr the account paid into / Cr 2300; idempotent per voucher. */
   void postVoucherIssued(
       java.util.UUID voucherUid,

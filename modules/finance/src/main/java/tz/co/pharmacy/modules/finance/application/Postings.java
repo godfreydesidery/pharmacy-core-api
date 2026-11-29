@@ -40,6 +40,7 @@ final class Postings {
   static final String STOCK_ADJUSTMENTS = "5100";
   static final String FX_GAINS_LOSSES = "7000";
   static final String VOUCHERS = "2300";
+  static final String FORFEITED_VOUCHERS = "4200";
   static final String OWNERS_EQUITY = "3000";
 
   private Postings() {}
@@ -293,6 +294,17 @@ final class Postings {
     List<Line> lines = new ArrayList<>();
     debit(lines, paymentAccount(paidBy), value);
     credit(lines, VOUCHERS, value);
+    return balanced(lines);
+  }
+
+  /**
+   * A voucher voided with money still on it (QA-FIN-2): Dr 2300 Vouchers outstanding / Cr 4200
+   * Forfeited vouchers, so the liability no longer counts the cancelled balance.
+   */
+  static List<Line> voucherVoided(BigDecimal balance) {
+    List<Line> lines = new ArrayList<>();
+    debit(lines, VOUCHERS, balance);
+    credit(lines, FORFEITED_VOUCHERS, balance);
     return balanced(lines);
   }
 

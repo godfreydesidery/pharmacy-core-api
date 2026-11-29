@@ -43,6 +43,7 @@ class ChartOfAccounts {
           new Seed("3000", "Owner's Equity", AccountType.EQUITY),
           new Seed("4000", "Sales Revenue", AccountType.REVENUE),
           new Seed("4100", "Sales Returns", AccountType.REVENUE),
+          new Seed("4200", "Forfeited Vouchers", AccountType.REVENUE),
           new Seed("5000", "Cost of Goods Sold", AccountType.EXPENSE),
           new Seed("5100", "Stock Losses & Adjustments", AccountType.EXPENSE),
           new Seed("5110", "Expiry Write-down", AccountType.EXPENSE),

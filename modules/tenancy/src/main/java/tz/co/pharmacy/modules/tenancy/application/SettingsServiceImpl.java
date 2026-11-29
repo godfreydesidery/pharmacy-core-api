@@ -157,6 +157,18 @@ class SettingsServiceImpl implements SettingsService {
         command.expiryAlertDays(),
         command.lowStockAlerts());
     row.changeVat(command.vatRegistered(), tin(command.tin()), vrn(command.vrn()));
+    boolean vatTouched =
+        Boolean.TRUE.equals(command.vatRegistered())
+            || command.tin() != null
+            || command.vrn() != null;
+    if (vatTouched && row.isVatRegistered() && (row.getTin() == null || row.getVrn() == null)) {
+      // A VAT-registered pharmacy's tax invoices carry its TIN and VRN (Tanzania VAT Act 2014,
+      // s.86; QA-FIN-3): registering without them is refused.
+      throw Refusal.invalid(
+          row.getTin() == null ? "tin_required" : "vrn_required",
+          "A VAT-registered pharmacy needs its TIN and VRN: they print on every receipt.",
+          row.getTin() == null ? "tin" : "vrn");
+    }
     row.changeSmsReceipts(command.smsReceipts());
     row.changeSensitiveDigest(command.sensitiveDigest());
     row.changePricesIncludeTax(command.pricesIncludeTax());
