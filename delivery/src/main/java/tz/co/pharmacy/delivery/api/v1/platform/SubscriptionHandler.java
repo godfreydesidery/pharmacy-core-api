@@ -61,13 +61,13 @@ public class SubscriptionHandler {
 
   @PostMapping("/platform/plans")
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<PlanView> createPlan(@RequestBody PlanCommand body) {
     return ApiResponse.created(subscriptions.savePlan(null, body), "Plan created");
   }
 
   @PutMapping("/platform/plans/{uid}")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<PlanView> changePlan(@PathVariable UUID uid, @RequestBody PlanCommand body) {
     return ApiResponse.ok(subscriptions.savePlan(uid, body), "Plan saved");
   }
@@ -87,7 +87,7 @@ public class SubscriptionHandler {
   public record ChangePlanRequest(String planCode, String cycle) {}
 
   @PutMapping("/platform/tenants/{tenantUid}/subscription")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<SubscriptionView> changeTenantPlan(
       @PathVariable UUID tenantUid, @RequestBody ChangePlanRequest body) {
     if (body == null) {
@@ -106,7 +106,7 @@ public class SubscriptionHandler {
   public record ExtendTrialRequest(Integer days) {}
 
   @PostMapping("/platform/tenants/{tenantUid}/subscription/extend-trial")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<SubscriptionView> extendTrial(
       @PathVariable UUID tenantUid, @RequestBody ExtendTrialRequest body) {
     int days = body == null || body.days() == null ? 0 : body.days();
@@ -119,7 +119,7 @@ public class SubscriptionHandler {
       BigDecimal amount, String method, String reference, LocalDate paidOn) {}
 
   @PostMapping("/platform/subscriptions/invoices/{invoiceUid}/payments")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<InvoiceView> recordPayment(
       @PathVariable UUID invoiceUid, @RequestBody PaymentRequest body) {
     if (body == null) {
@@ -137,7 +137,7 @@ public class SubscriptionHandler {
 
   /** Runs the daily lifecycle now: as of another day ({@code asOf}), for one tenant if named. */
   @PostMapping("/platform/subscriptions/run")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<List<String>> run(@RequestBody(required = false) RunRequest body) {
     List<String> ran =
         subscriptions.runLifecycle(

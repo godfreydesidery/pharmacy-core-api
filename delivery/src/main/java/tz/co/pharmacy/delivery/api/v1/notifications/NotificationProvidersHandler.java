@@ -61,14 +61,14 @@ public class NotificationProvidersHandler {
 
   @PostMapping(PLATFORM + "/{channel}")
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage")
+  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage", stepUp = true)
   public ApiResponse<ProviderView> addPlatform(
       @PathVariable String channel, @RequestBody ProviderCommand body) {
     return ApiResponse.created(providers.addPlatform(channel(channel), body), "Provider added");
   }
 
   @PutMapping(PLATFORM + "/{channel}/{providerUid}")
-  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage")
+  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage", stepUp = true)
   public ApiResponse<ProviderView> changePlatform(
       @PathVariable String channel,
       @PathVariable UUID providerUid,
@@ -77,7 +77,7 @@ public class NotificationProvidersHandler {
   }
 
   @DeleteMapping(PLATFORM + "/{channel}/{providerUid}")
-  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage")
+  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage", stepUp = true)
   public ApiResponse<Void> removePlatform(
       @PathVariable String channel, @PathVariable UUID providerUid) {
     providers.removePlatform(providerUid);
@@ -85,7 +85,7 @@ public class NotificationProvidersHandler {
   }
 
   @PutMapping(PLATFORM + "/{channel}/order")
-  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage")
+  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage", stepUp = true)
   public ApiResponse<ChannelView> reorderPlatform(
       @PathVariable String channel, @RequestBody OrderRequest body) {
     return ApiResponse.ok(
@@ -94,7 +94,7 @@ public class NotificationProvidersHandler {
   }
 
   @PostMapping(PLATFORM + "/{channel}/test")
-  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage")
+  @Access(scope = AccessScope.PLATFORM, permission = "platform.manage", stepUp = true)
   public ApiResponse<TestResult> testPlatform(
       @PathVariable String channel, @RequestBody TestRequest body) {
     return ApiResponse.ok(
@@ -115,14 +115,14 @@ public class NotificationProvidersHandler {
 
   @PostMapping(TENANT + "/{channel}")
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.TENANT, permission = "settings.manage")
+  @Access(scope = AccessScope.TENANT, permission = "settings.manage", stepUp = true)
   public ApiResponse<ProviderView> addTenant(
       @PathVariable String channel, @RequestBody ProviderCommand body) {
     return ApiResponse.created(providers.addTenant(channel(channel), body), "Provider added");
   }
 
   @PutMapping(TENANT + "/{channel}/{providerUid}")
-  @Access(scope = AccessScope.TENANT, permission = "settings.manage")
+  @Access(scope = AccessScope.TENANT, permission = "settings.manage", stepUp = true)
   public ApiResponse<ProviderView> changeTenant(
       @PathVariable String channel,
       @PathVariable UUID providerUid,
@@ -131,7 +131,7 @@ public class NotificationProvidersHandler {
   }
 
   @DeleteMapping(TENANT + "/{channel}/{providerUid}")
-  @Access(scope = AccessScope.TENANT, permission = "settings.manage")
+  @Access(scope = AccessScope.TENANT, permission = "settings.manage", stepUp = true)
   public ApiResponse<Void> removeTenant(
       @PathVariable String channel, @PathVariable UUID providerUid) {
     providers.removeTenant(providerUid);
@@ -139,7 +139,7 @@ public class NotificationProvidersHandler {
   }
 
   @PutMapping(TENANT + "/{channel}/order")
-  @Access(scope = AccessScope.TENANT, permission = "settings.manage")
+  @Access(scope = AccessScope.TENANT, permission = "settings.manage", stepUp = true)
   public ApiResponse<ChannelView> reorderTenant(
       @PathVariable String channel, @RequestBody OrderRequest body) {
     return ApiResponse.ok(
@@ -148,7 +148,7 @@ public class NotificationProvidersHandler {
   }
 
   @PostMapping(TENANT + "/{channel}/test")
-  @Access(scope = AccessScope.TENANT, permission = "settings.manage")
+  @Access(scope = AccessScope.TENANT, permission = "settings.manage", stepUp = true)
   public ApiResponse<TestResult> testTenant(
       @PathVariable String channel, @RequestBody TestRequest body) {
     return ApiResponse.ok(

@@ -72,7 +72,7 @@ public class RoleHandler {
 
   @PostMapping("/roles")
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE, stepUp = true)
   public ApiResponse<RoleView> create(@RequestBody RoleRequest body) {
     if (body == null) {
       throw Refusal.malformed("A role is required.");
@@ -84,7 +84,7 @@ public class RoleHandler {
   }
 
   @PutMapping("/roles/{roleUid}")
-  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE, stepUp = true)
   @org.springframework.transaction.annotation.Transactional
   public ApiResponse<RoleView> change(
       @PathVariable UUID roleUid,
@@ -117,7 +117,7 @@ public class RoleHandler {
 
   /** Sets every built-in role to its recommended permissions. */
   @PostMapping("/roles/recommendations/apply")
-  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE)
+  @Access(scope = AccessScope.TENANT, permission = Permissions.USERS_MANAGE, stepUp = true)
   public ApiResponse<RolePresets.Recommendations> applyRecommendations() {
     return ApiResponse.ok(forgetPharmacy(presets.apply()), "Recommended roles applied");
   }

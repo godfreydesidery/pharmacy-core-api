@@ -31,7 +31,10 @@ public class PeriodLockHandler {
   }
 
   @PutMapping
-  @Access(scope = AccessScope.TENANT_OPTIONAL_BRANCH, permission = "finance.period_lock")
+  @Access(
+      scope = AccessScope.TENANT_OPTIONAL_BRANCH,
+      permission = "finance.period_lock",
+      stepUp = true)
   public ApiResponse<PeriodLockView> lock(@RequestBody LockRequest body) {
     return ApiResponse.ok(
         periodLocks.lockThrough(body == null ? null : body.lockedThrough()), "Period lock changed");

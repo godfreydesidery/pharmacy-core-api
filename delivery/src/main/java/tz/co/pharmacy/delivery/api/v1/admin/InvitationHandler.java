@@ -47,7 +47,7 @@ public class InvitationHandler {
   /** 422 plan_limit_reached when members and pending invitations fill the plan's users cap. */
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @Access(scope = AccessScope.TENANT, permission = "users.manage")
+  @Access(scope = AccessScope.TENANT, permission = "users.manage", stepUp = true)
   public ApiResponse<InvitationView> invite(@RequestBody InviteRequest body) {
     InviteRequest request =
         body == null ? new InviteRequest(null, null, null, false, List.of()) : body;

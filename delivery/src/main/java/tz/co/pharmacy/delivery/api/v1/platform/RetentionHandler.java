@@ -25,7 +25,7 @@ public class RetentionHandler {
   }
 
   @PostMapping("/run")
-  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE)
+  @Access(scope = AccessScope.PLATFORM, permission = Permissions.PLATFORM_MANAGE, stepUp = true)
   public ApiResponse<Map<String, Long>> run() {
     return ApiResponse.ok(retention.run(), "Retention run");
   }
