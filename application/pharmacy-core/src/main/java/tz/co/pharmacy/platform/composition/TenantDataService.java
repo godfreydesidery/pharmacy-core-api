@@ -143,6 +143,14 @@ class TenantDataService implements TenantData {
   private final Clock clock;
   private final int pageRows;
 
+  /**
+   * How long the one statement that erases a pharmacy may run (api #92): the pool's ordinary limit
+   * (pharmacy.database.statement-timeout, 30 s) cancelled the erasure of a pharmacy with a
+   * quarter's data (about 1.6 million rows) after 30 s, so nothing could be erased. Raised for that
+   * transaction only (SET LOCAL); every other statement keeps the ordinary limit.
+   */
+  private final java.time.Duration erasureTimeout;
+
   TenantDataService(
       DataSource dataSource,
       PlatformTransactionManager transactions,
@@ -152,7 +160,9 @@ class TenantDataService implements TenantData {
       DataExportJobs jobs,
       AuditLog audit,
       Clock clock,
-      @Value("${pharmacy.exports.page-rows:5000}") int pageRows) {
+      @Value("${pharmacy.exports.page-rows:5000}") int pageRows,
+      @Value("${pharmacy.tenancy.erasure-timeout:PT15M}") java.time.Duration erasureTimeout) {
+    this.erasureTimeout = erasureTimeout;
     this.jdbc = new JdbcTemplate(dataSource);
     this.jdbc.setFetchSize(1_000);
     this.reading = new TransactionTemplate(transactions);
@@ -633,16 +643,28 @@ class TenantDataService implements TenantData {
     try {
       result =
           writing.execute(
-              status ->
-                  jdbc.queryForObject(
-                      "select platform.erase_tenant(?, ?)::text",
-                      String.class,
-                      tenantUid,
-                      java.sql.Timestamp.from(now)));
+              status -> {
+                // One transaction, all or nothing, with its own statement limit (api #92). It
+                // holds this pharmacy's rows only, so the neighbours' requests are not held up.
+                jdbc.queryForObject(
+                    "select set_config('statement_timeout', ?, true)",
+                    String.class,
+                    erasureTimeout.toMillis() + "ms");
+                return jdbc.queryForObject(
+                    "select platform.erase_tenant(?, ?)::text",
+                    String.class,
+                    tenantUid,
+                    java.sql.Timestamp.from(now));
+              });
     } catch (DataAccessException e) {
-      Throwable cause = e.getMostSpecificCause();
-      throw Refusal.invalid(
-          "erase_refused", cause == null ? e.getMessage() : cause.getMessage(), "status");
+      // The database's own words stay in the server's log, never in the answer (api #92).
+      LOG.error(
+          "erasure of tenant {} ({}) failed; nothing was erased", tenantUid, tenant.code(), e);
+      throw Refusal.unavailable(
+          "erase_failed",
+          "The erasure could not finish and nothing was erased. Try again later; the cause is in"
+              + " the server's log under this request's correlation id.",
+          60);
     }
     Map<String, Long> counts =
         new LinkedHashMap<>(json.readValue(result, new TypeReference<Map<String, Long>>() {}));
