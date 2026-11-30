@@ -212,6 +212,10 @@ pharmacy:
     # A new pharmacy starts with "require an open shift to sell" on (owner's decision, 23 Nov 2026);
     # its admin can turn it off in Settings. Existing pharmacies keep theirs.
     require-open-shift-by-default: ${PHARMACY_REQUIRE_OPEN_SHIFT_BY_DEFAULT:true}
+    # api #92: the one statement that erases a pharmacy may run this long (its transaction only;
+    # every other statement keeps pharmacy.database.statement-timeout). A quarter's data of the
+    # largest simulated pharmacy (about 1.6 million rows) did not fit in 30 seconds.
+    erasure-timeout: ${PHARMACY_TENANCY_ERASURE_TIMEOUT:PT15M}
   exports:
     # The full export (POST /data-export) is built by a background worker on any instance: it
     # looks for jobs this often, sends a heartbeat while it builds, and a job whose heartbeat is

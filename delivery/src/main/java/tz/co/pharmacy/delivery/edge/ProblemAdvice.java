@@ -200,8 +200,41 @@ public class ProblemAdvice {
     return problem(409, "conflict", "This conflicts with an existing record.", null);
   }
 
+  /**
+   * The client went away (api #90): a browser closed its live notification stream, a tab was shut
+   * mid-download. Normal, so logged at DEBUG, and nothing is written to the closed response.
+   */
+  @ExceptionHandler(
+      org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+  ResponseEntity<ProblemDetail> clientGone(Exception exception) {
+    log.debug("The client went away before the answer: {}", exception.toString());
+    return null;
+  }
+
+  /** Whether {@code failure} (or a cause of it) is the client closing the connection. */
+  static boolean disconnected(Throwable failure) {
+    for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+      if (t instanceof org.springframework.web.context.request.async.AsyncRequestNotUsableException
+          || "org.apache.catalina.connector.ClientAbortException".equals(t.getClass().getName())) {
+        return true;
+      }
+      String message =
+          t.getMessage() == null ? "" : t.getMessage().toLowerCase(java.util.Locale.ROOT);
+      if (t instanceof java.io.IOException
+          && (message.contains("broken pipe")
+              || message.contains("connection reset by peer")
+              || message.contains("an established connection was aborted"))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @ExceptionHandler(Exception.class)
   ResponseEntity<ProblemDetail> unexpected(Exception exception) {
+    if (disconnected(exception)) {
+      return clientGone(exception);
+    }
     if (lostLock(exception)) {
       // A deadlock or lock timeout surfaced wrapped (at commit, through JPA): still a retry.
       log.info("Lost a lock to another request: {}", exception.toString());
