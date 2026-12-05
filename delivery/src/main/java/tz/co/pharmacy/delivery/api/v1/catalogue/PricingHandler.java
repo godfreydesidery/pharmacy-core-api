@@ -286,7 +286,9 @@ public class PricingHandler {
 
   /**
    * Sets one price: {@code plan} is {@code normal} (the medicine's Normal Sale price) or a plan's
-   * uid. A null price removes the medicine from the plan.
+   * uid. A null price removes the medicine from the plan. A Normal price raised so far that a plan
+   * or branch price of the medicine ends up deep below it needs a manager (403 approval_required,
+   * DEEP_PROMOTION; QA-PRICE-3).
    */
   @PutMapping("/pricing-plans/{plan}/prices/{productUid}")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
@@ -385,7 +387,11 @@ public class PricingHandler {
     return ApiResponse.ok(pricing.bulk(bulk(plan, body), false), "Bulk update previewed");
   }
 
-  /** The bulk update saved, with its price history. */
+  /**
+   * The bulk update saved, with its price history. Normal prices raised so far that plan or branch
+   * prices end up deep below them need one manager's approval for the update (403
+   * approval_required, DEEP_PROMOTION; QA-PRICE-3).
+   */
   @PostMapping("/pricing-plans/{plan}/bulk")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
   public ApiResponse<PricingService.BulkResult> bulkApply(

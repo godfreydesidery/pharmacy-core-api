@@ -265,6 +265,27 @@ Optional<PriceListView> priceList(UUID uid);      // one plan with every item
 // keeps the plan's items. price(...) reads the plan's items of the priced products only.
 ```
 
+QA round 2-3 of 5 Dec 2026 (deep prices, QA-PRICE-1 api#122, QA-PRICE-3 api#127):
+```java
+// PricingService: a plan price or rule, an import, a bulk update on a plan, one plan price and a branch price set
+//   (new or lower) more than PricingSettings.maxDiscountPercent() below the product's Normal Sale price need
+//   approvals.require(DEEP_PROMOTION, amount = how far below Normal in percent rounded up to the cent; reference =
+//   the plan's name, or the product's name for a branch price).
+// QA-PRICE-3, the other order: any save that RAISES a Normal Sale price (CatalogueService.changeProduct, the product
+//   import, PricingService.bulk on Normal, setPrice(product, null, price)) so far that one of the product's fixed
+//   prices in a switched-on plan (any quantity break) or one of its branch prices ends up more than maxDiscountPercent
+//   below the new Normal needs DEEP_PROMOTION: amount = the deepest of those prices' percent below the new Normal;
+//   reference = "<name> (<code>): Normal Sale <new price>" (name cut to 120 characters). One approval per save: a save
+//   that raises several products (bulk, import) names the deepest one's reference (ties: the smallest code) + " and N
+//   more", at the deepest percent. Lowering Normal, or a raise that leaves every such price within the maximum, needs
+//   none. Plan rules and promotions are percentages of Normal and are not re-checked.
+// CatalogueService (for an import): void approveNormalPricesTogether();  // collect to the transaction's end
+//                                   void requireNormalPriceApproval();   // one approval for those collected
+//   Changes collected and not approved are asked for before commit (fails closed).
+// Imports: an ImportProblem approval_required (or approval_invalid) also carries its "approval" (action, amount, reference,
+//   branchUid, selfApproval; QA-IMP-1, absent on other problems) and the report lists it in "approvals"; send the file again with X-Approval.
+```
+
 ## partners (`tz.co.pharmacy.modules.partners`)
 
 ```java
@@ -1059,4 +1080,27 @@ interface SupplierDebitNotes { DebitNoteView record(UUID receiptUid, BigDecimal 
 record SupplierDebitNoteRecorded(EventMetadata metadata, UUID debitNoteUid, String number, UUID goodsReceiptUid,
   UUID branchUid, UUID supplierUid, BigDecimal net, BigDecimal vat, BigDecimal total) {}
 // SupplierActivity entries gain type DEBIT_NOTE; Totals.received counts receipts and debit notes.
+```
+
+## QA-IMP-1 (5 Dec 2026): an import's approval, machine-readable
+
+No port changes; the import contract of delivery (`delivery.api.v1.imports`) and one problem member of `platform.approval`.
+
+```java
+// An import's approval_required (and approval_invalid) problem names the approval, in the members a single request's
+//   403 approval_required carries, plus the branch it is bound to (the import's own X-Branch-Id, null for none):
+record ImportApproval(String action, BigDecimal amount, String reference, UUID branchUid, boolean selfApproval) {}
+record ImportProblem(Integer row, String column, String reason, String message,
+  ImportApproval approval) {}                      // approval only on approval_required / approval_invalid, else absent
+record ImportReport(String kind, int rows, int creating, int updating, boolean saved, int problemCount,
+  List<ImportProblem> problems, List<ImportApproval> approvals) {}
+// approvals: what the import needs, ONE PER ACTION, in the order the rows meet them (the services approve an import
+//   once per action for the whole file: CatalogueService SCHEDULE_CHANGE, StockService LATE_OPENING_STOCK, a price
+//   list's DEEP_PROMOTION at the file's deepest percent), so the first row of an action names its reference and amount.
+//   The client asks POST /approvals for each (same action, amount, reference, branch) and sends the import again with
+//   X-Approval: one token per approval, comma-separated. Approvals.require keeps the binding strict: another action,
+//   reference, branch, person or a smaller amount is approval_invalid (nothing saved, the approval named again).
+//   An action the check could not foresee comes back from the import as a new approval_required: asked and sent again
+//   with the others (as a request needing two approvals does).
+// Approvals.require: 403 approval_invalid now carries selfApproval too, as approval_required does.
 ```

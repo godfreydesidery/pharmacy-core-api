@@ -255,6 +255,120 @@ class ControlsStockTest extends IntegrationTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "QA-STOCK-2: a batch at cost 0 is approved at what its units are worth at the product's"
+          + " reference cost, adjusted or counted; the books still post its own cost")
+  void costZeroBatches() {
+    String amoxil = product("Amoxicillin 500mg", "PRESCRIPTION", 1_500);
+    String zinc = product("Zinc 20mg", "OTC", 500);
+    // Never bought at a cost, only opening stock at 0: valued at its Normal price (1,000).
+    String freeZinc = opening(manager, zinc, "ZN-0", 10, 0).string("$.data.batchUid");
+    Response normal =
+        manager
+            .post(
+                "/api/v1/stock/adjustments",
+                adjustment(zinc, freeZinc, 100, "COUNT_CORRECTION", "Found a carton"))
+            .expect(403);
+    assertThat(normal.string("$.action")).isEqualTo("STOCK_WRITE_OFF");
+    assertThat(normal.read("$.amount", Double.class)).isEqualTo(100_000.0);
+
+    // A receipt with a bonus line at cost 0 beside the bought one.
+    String supplier =
+        admin
+            .post("/api/v1/suppliers", "{\"name\":\"Lake Drugs\",\"paymentTerms\":\"COD\"}")
+            .expect(201)
+            .string("$.data.uid");
+    manager
+        .post(
+            "/api/v1/goods-receipts",
+            """
+            {"supplierUid":"%s","supplierInvoiceNumber":"INV-Z1","lines":[
+              {"productUid":"%s","batchNumber":"AMX-1","expiryDate":"%s","quantity":10,"unitCost":1500},
+              {"productUid":"%s","batchNumber":"AMX-Z","expiryDate":"%s","quantity":1,"unitCost":0}]}
+            """
+                .formatted(
+                    supplier,
+                    amoxil,
+                    LocalDate.now().plusYears(1),
+                    amoxil,
+                    LocalDate.now().plusMonths(3)))
+        .expect(201);
+    String bonus = batchUid(amoxil, "AMX-Z");
+    String bought = batchUid(amoxil, "AMX-1");
+
+    // +100,000 on the bonus batch: approved at the latest receipt cost, 150,000,000, not at 0.
+    String found = adjustment(amoxil, bonus, 100_000, "COUNT_CORRECTION", "found");
+    Response big = manager.post("/api/v1/stock/adjustments", found).expect(403);
+    assertThat(big.string("$.reason")).isEqualTo("approval_required");
+    assertThat(big.string("$.action")).isEqualTo("STOCK_WRITE_OFF");
+    assertThat(big.read("$.amount", Double.class)).isEqualTo(150_000_000.0);
+    assertThat(big.string("$.reference")).contains("increase");
+    assertThat(onHand(manager, amoxil)).isEqualTo(11);
+    manager.post("/api/v1/stock/adjustments", found, "X-Approval", approveFor(big)).expect(201);
+    assertThat(onHand(manager, amoxil)).isEqualTo(100_011);
+
+    // Half of it taken back off: the same.
+    String half = adjustment(amoxil, bonus, -50_000, "COUNT_CORRECTION", "Counted twice");
+    Response off = manager.post("/api/v1/stock/adjustments", half).expect(403);
+    assertThat(off.read("$.amount", Double.class)).isEqualTo(75_000_000.0);
+    manager.post("/api/v1/stock/adjustments", half, "X-Approval", approveFor(off)).expect(201);
+
+    // A stock-take line on the bonus batch: 50,000 short is 75,000,000, not 0.
+    Response sheet = manager.post("/api/v1/stock-counts", "{}").expect(201);
+    String count = sheet.string("$.data.uid");
+    manager
+        .put(
+            "/api/v1/stock-counts/" + count + "/counts",
+            "[{\"lineUid\":\"%s\",\"counted\":1}]".formatted(line(sheet, "AMX-Z")))
+        .expect(200);
+    Response counted = manager.post("/api/v1/stock-counts/" + count + "/post", "{}").expect(403);
+    assertThat(counted.string("$.action")).isEqualTo("STOCK_WRITE_OFF");
+    assertThat(counted.read("$.amount", Double.class)).isEqualTo(75_000_000.0);
+    manager
+        .post("/api/v1/stock-counts/" + count + "/post", "{}", "X-Approval", approveFor(counted))
+        .expect(200);
+    assertThat(onHand(manager, amoxil)).isEqualTo(11);
+
+    // Small changes under the limit still pass: +5 at 1,500 is 7,500, on either batch.
+    manager
+        .post(
+            "/api/v1/stock/adjustments",
+            adjustment(amoxil, bonus, 5, "COUNT_CORRECTION", "Box under the counter"))
+        .expect(201);
+    manager
+        .post(
+            "/api/v1/stock/adjustments",
+            adjustment(amoxil, bought, 5, "COUNT_CORRECTION", "Second box under the counter"))
+        .expect(201);
+    assertThat(onHand(manager, amoxil)).isEqualTo(21);
+
+    // The books post each change at its batch's own cost: the bonus batch's moved nothing, the
+    // bought batch's +5 posted 7,500 on top of the receipt's 15,000.
+    eventually(() -> inventoryLedger() == 22_500.0);
+    assertThat(inventoryLedger()).isEqualTo(22_500.0);
+  }
+
+  private String batchUid(String product, String batch) {
+    List<String> uids =
+        manager
+            .get("/api/v1/stock/" + product + "/batches")
+            .expect(200)
+            .json()
+            .read("$.data[?(@.batchNumber == '" + batch + "')].uid");
+    return uids.getFirst();
+  }
+
+  private double inventoryLedger() {
+    List<Object> balance =
+        admin
+            .get("/api/v1/accounts")
+            .expect(200)
+            .json()
+            .read("$.data[?(@.code == '1200')].balance");
+    return balance.isEmpty() ? 0.0 : Double.parseDouble(balance.getFirst().toString());
+  }
+
   // ------------------------------------------------------------------ FRD-12 stock-takes
 
   @Test
@@ -480,6 +594,70 @@ class ControlsStockTest extends IntegrationTest {
     assertThat((Boolean) imported.json().read("$.data.saved")).isFalse();
     assertThat(imported.json().<List<String>>read("$.data.problems[*].reason"))
         .contains("approval_required");
+  }
+
+  @Test
+  @DisplayName(
+      "QA-IMP-1: a product import changing two classes lists both rows but one approval, the first"
+          + " row's; with it the import saves both; another product's approval is refused")
+  void scheduleChangeImport() {
+    String codeine = product("Codeine 30mg", "OTC", 150);
+    String tramadol = product("Tramadol 50mg", "OTC", 200);
+    byte[] file =
+        ("Code,Name,Type,Generic name,Dosage form,Schedule,Cost,Price\r\n"
+                + "%s,Codeine 30mg,MEDICINE,Codeine 30mg,TABLET,PRESCRIPTION,150,300\r\n"
+                + "%s,Tramadol 50mg,MEDICINE,Tramadol 50mg,TABLET,PRESCRIPTION,200,400\r\n")
+            .formatted(sku(codeine), sku(tramadol))
+            .getBytes(StandardCharsets.UTF_8);
+    // Imported from the catalogue, without a branch: the approval is asked without one too.
+    Api editor = manager.in(tenant, null);
+
+    Response check = editor.upload("/api/v1/products/import/check", "products.csv", file);
+    assertThat(check.expect(200).json().<List<String>>read("$.data.problems[*].reason"))
+        .containsExactly("approval_required", "approval_required");
+    assertThat(check.json().<List<Integer>>read("$.data.problems[*].row")).containsExactly(2, 3);
+    // One approval covers the file's class changes: the first row names it.
+    assertThat(check.json().<List<Object>>read("$.data.approvals")).hasSize(1);
+    assertThat(check.string("$.data.approvals[0].action")).isEqualTo("SCHEDULE_CHANGE");
+    assertThat(check.string("$.data.approvals[0].reference"))
+        .isEqualTo("Codeine 30mg: OTC to PRESCRIPTION");
+    assertThat(check.optional("$.data.approvals[0].branchUid")).isNull();
+
+    // The second row's approval is not the one the import asks for.
+    String wrong = approval(editor, "SCHEDULE_CHANGE", 0, "Tramadol 50mg: OTC to PRESCRIPTION");
+    Response refused =
+        editor
+            .upload("/api/v1/products/import", "products.csv", file, "X-Approval", wrong)
+            .expect(200);
+    assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
+    assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
+        .containsExactly("approval_invalid");
+
+    String token =
+        approval(
+            editor,
+            check.string("$.data.approvals[0].action"),
+            0,
+            check.string("$.data.approvals[0].reference"));
+    Response saved =
+        editor
+            .upload("/api/v1/products/import", "products.csv", file, "X-Approval", token)
+            .expect(200);
+    assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
+    assertThat(admin.get("/api/v1/products/" + codeine).expect(200).string("$.data.schedule"))
+        .isEqualTo("PRESCRIPTION");
+    assertThat(admin.get("/api/v1/products/" + tramadol).expect(200).string("$.data.schedule"))
+        .isEqualTo("PRESCRIPTION");
+  }
+
+  /** The owner's approval, on the screen of {@code at}, of {@code action} for {@code reference}. */
+  private String approval(Api at, String action, Number amount, String reference) {
+    return at.post(
+            "/api/v1/approvals",
+            "{\"action\":\"%s\",\"amount\":%s,\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"%s\"}"
+                .formatted(action, amount, reference, adminEmail, ADMIN_PASSWORD))
+        .expect(201)
+        .string("$.data.token");
   }
 
   // ------------------------------------------------------------------ FRD-15 transfers

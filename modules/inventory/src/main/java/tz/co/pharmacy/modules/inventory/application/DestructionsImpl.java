@@ -127,7 +127,8 @@ class DestructionsImpl implements Destructions {
             .about(field + ".quantity");
       }
       planned.add(new Planned(field, batch, name, reason, quantity));
-      total = total.add(batch.getUnitCost().multiply(BigDecimal.valueOf(quantity)));
+      // QA-STOCK-2: a batch whose cost cannot value it is judged on the product's reference cost.
+      total = total.add(controls.approvalValue(batch, quantity));
       controlled |= controls.controlled(batch.getProductUid());
     }
     // FRD-5: a controlled medicine always, other stock above the limit, needs a manager; the

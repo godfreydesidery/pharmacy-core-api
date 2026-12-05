@@ -67,6 +67,7 @@ class CatalogueServiceImpl implements CatalogueService {
   private final tz.co.pharmacy.platform.approval.Approvals approvals;
   private final tz.co.pharmacy.platform.persistence.audit.AuditLog audit;
   private final tz.co.pharmacy.modules.catalogue.ports.outbound.PricingSettings settings;
+  private final DeepPrices deep;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -344,6 +345,16 @@ class CatalogueServiceImpl implements CatalogueService {
     }
     java.math.BigDecimal before = product.getSellingPrice();
     product.change(details);
+    // QA-PRICE-3: a Normal price raised so far that a plan or branch price of the medicine ends up
+    // more than the maximum discount below it needs a manager (DEEP_PROMOTION).
+    deep.changed(
+        List.of(
+            new DeepPrices.NormalChange(
+                product.getUid(),
+                product.getSku(),
+                product.getName(),
+                before,
+                product.getSellingPrice())));
     priceHistory.record(
         product.getUid(),
         product.getName(),
@@ -357,6 +368,18 @@ class CatalogueServiceImpl implements CatalogueService {
     products.flush();
     publish(product);
     return view(product);
+  }
+
+  @Override
+  @Transactional
+  public void approveNormalPricesTogether() {
+    deep.together();
+  }
+
+  @Override
+  @Transactional
+  public void requireNormalPriceApproval() {
+    deep.requireTogether();
   }
 
   @Override

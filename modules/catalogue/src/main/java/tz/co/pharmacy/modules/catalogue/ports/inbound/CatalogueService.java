@@ -41,8 +41,31 @@ public interface CatalogueService {
    * change of its dispensing class (schedule) needs a manager's approval (403 approval_required,
    * SCHEDULE_CHANGE; one approval covers a whole import) and is audited (SCHEDULE_CHANGED, before
    * and after).
+   *
+   * <p>QA-PRICE-3: raising the Normal Sale price ({@code sellingPrice}) so far that one of the
+   * product's fixed prices in a switched-on plan (any quantity break) or one of its branch prices
+   * ends up more than the pharmacy's maximum discount below the new price needs a manager, as
+   * setting such a price does (403 approval_required, DEEP_PROMOTION; amount how far the deepest of
+   * those prices is below the new Normal, in percent rounded up to the cent; reference {@code
+   * "<name> (<code>): Normal Sale <new price>"}). Lowering it, or a change that leaves every such
+   * price within the maximum, needs none.
    */
   ProductView changeProduct(UUID uid, ProductCommand c, boolean active, long version);
+
+  /**
+   * QA-PRICE-3, for an import: from now to the end of the current transaction, the DEEP_PROMOTION
+   * approvals {@link #changeProduct} would ask product by product are collected and asked once by
+   * {@link #requireNormalPriceApproval()} (amount the deepest percent; reference the deepest
+   * product's, then "and N more"). Fails closed: changes still unapproved at commit are asked for
+   * then, and the commit is refused without an approval.
+   */
+  void approveNormalPricesTogether();
+
+  /**
+   * One DEEP_PROMOTION approval for the Normal-price changes collected since {@link
+   * #approveNormalPricesTogether()} (403 approval_required); nothing when none needs it.
+   */
+  void requireNormalPriceApproval();
 
   /**
    * The products of the controlled-drugs register, by name: every product CONTROLLED now or at any

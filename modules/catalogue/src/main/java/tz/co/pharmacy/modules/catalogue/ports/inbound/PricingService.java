@@ -115,7 +115,10 @@ public interface PricingService {
    * Sets many prices at once: Normal Sale ({@code planUid} null) or a plan, to the Normal Sale
    * price ± {@code percent}, rounded to {@code roundTo} (NEAREST, UP or DOWN), for one category or
    * all, and for a plan only its medicines without a price when {@code onlyMissing}. {@code apply}
-   * false previews; true saves, writing the price history (BULK).
+   * false previews; true saves, writing the price history (BULK). On Normal Sale, raising prices so
+   * far that a medicine's fixed plan price or branch price ends up more than the maximum discount
+   * below its new Normal needs one manager's approval for the update (403 approval_required,
+   * DEEP_PROMOTION, QA-PRICE-3; see {@code CatalogueService.changeProduct}).
    */
   BulkResult bulk(BulkCommand command, boolean apply);
 
@@ -151,7 +154,9 @@ public interface PricingService {
 
   /**
    * Sets one price: the Normal Sale price ({@code planUid} null) or the medicine's price in a plan
-   * (from quantity 1); {@code price} null removes it from the plan. Writes the price history.
+   * (from quantity 1); {@code price} null removes it from the plan. Writes the price history. A
+   * Normal Sale price raised so far that one of the medicine's fixed plan prices or branch prices
+   * ends up deep below it needs a manager (QA-PRICE-3, as {@code CatalogueService.changeProduct}).
    */
   GridRow setPrice(UUID productUid, UUID planUid, BigDecimal price);
 

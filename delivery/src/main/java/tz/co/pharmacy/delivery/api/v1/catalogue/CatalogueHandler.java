@@ -188,7 +188,9 @@ public class CatalogueHandler {
   /**
    * The body's {@code version}, or {@code If-Match} with the product's ETag (or both): a change
    * made from another version is refused, 412 precondition_failed for If-Match, 409 stale_version
-   * for the body's.
+   * for the body's. A {@code sellingPrice} raised so far that one of the product's plan or branch
+   * prices ends up more than the maximum discount below it needs a manager (403 approval_required,
+   * DEEP_PROMOTION, reference "name (code): Normal Sale price"; QA-PRICE-3).
    */
   @PutMapping("/products/{uid}")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
