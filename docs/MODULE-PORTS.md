@@ -388,8 +388,10 @@ record ReceiveTransferCommand(String note, List<ReceivedLine> lines) {
 // StockQueries
 Page<TransferView> overdueTransfers(String direction, int days, PageQuery query); // IN_TRANSIT > days; 422 invalid_days
 // StockCounts: views of an OPEN count are blind (expected, variance, varianceValue, lossValue null;
-//   blind = true); review(uid) shows them; post needs STOCK_WRITE_OFF above the limit on the count's
-//   loss at cost, CONTROLLED_WRITE_OFF when any controlled medicine is short.
+//   blind = true); review(uid) shows them; post needs one approval: STOCK_WRITE_OFF when the count's
+//   losses, or its gains, at cost are above the limit (each on its own, never netted),
+//   CONTROLLED_WRITE_OFF when any controlled medicine is short or over (QA-STOCK-1); with gains the
+//   reference names the losses and gains, so a losses-only approval does not cover them.
 StockCountView review(UUID uid);
 // Destructions: note required; approved as a write-off for its total; the approving manager is the
 //   witness (DestructionView.witnessName, witnessApproved, approvedByUid, typedWitnessName).
