@@ -97,7 +97,8 @@ class VouchersImpl implements Vouchers {
                 branch,
                 voucher.getInitialValue(),
                 voucher.getPaidBy()));
-    return view(voucher);
+    // The one answer that carries the code in full: the seller hands it to the holder (QA-SALES-5).
+    return view(voucher, voucher.getCode());
   }
 
   @Override
@@ -127,7 +128,9 @@ class VouchersImpl implements Vouchers {
     }
     if (!"ACTIVE".equals(voucher.getStatus())) {
       throw Refusal.invalid(
-          "voucher_not_active", "Voucher " + voucher.getCode() + " is no longer active.", "uid");
+          "voucher_not_active",
+          "Voucher " + VoucherIssued.masked(voucher.getCode()) + " is no longer active.",
+          "uid");
     }
     BigDecimal balance = Amounts.money(voucher.getBalance());
     if (balance.signum() > 0) {
@@ -227,10 +230,19 @@ class VouchersImpl implements Vouchers {
     return sb.toString();
   }
 
+  /**
+   * A voucher as lists and the void answer show it: the code masked to its last four characters, as
+   * in the voucher.issued event and the export. The code spends the voucher, and everyone who sells
+   * sees these lists, so a full code here let a cashier spend a customer's voucher (QA-SALES-5).
+   */
   private static VoucherView view(Voucher v) {
+    return view(v, VoucherIssued.masked(v.getCode()));
+  }
+
+  private static VoucherView view(Voucher v, String code) {
     return new VoucherView(
         v.getUid(),
-        v.getCode(),
+        code,
         v.getInitialValue(),
         v.getBalance(),
         v.getExpiresOn(),

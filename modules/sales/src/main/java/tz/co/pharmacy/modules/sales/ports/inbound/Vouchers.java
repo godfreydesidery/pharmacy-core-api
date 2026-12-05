@@ -13,9 +13,13 @@ import tz.co.pharmacy.platform.kernel.PageQuery;
  */
 public interface Vouchers {
 
-  /** Issues a voucher paid by {@code paidBy} (CASH, MOBILE_MONEY, CARD, BANK_TRANSFER). */
+  /**
+   * Issues a voucher paid by {@code paidBy} (CASH, MOBILE_MONEY, CARD, BANK_TRANSFER). Its answer
+   * is the only one that carries the full code, for the seller to hand to the holder (QA-SALES-5).
+   */
   VoucherView issue(IssueVoucherCommand command);
 
+  /** The pharmacy's vouchers, each code masked ({@code ••••} and its last four characters). */
   Page<VoucherView> list(PageQuery query);
 
   /** Voids an unspent voucher (refunded or lost); its balance stays as a liability to clear. */
@@ -35,6 +39,10 @@ public interface Vouchers {
       String holderName,
       PaymentMethod paidBy) {}
 
+  /**
+   * A voucher. {@code code} is masked ({@code ••••7K2Q}) everywhere but in the answer to {@link
+   * #issue}: the code spends the voucher (QA-SALES-5).
+   */
   record VoucherView(
       UUID uid,
       String code,

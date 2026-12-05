@@ -100,8 +100,12 @@ public class PaymentsHandler {
     return ApiResponse.ok(payments.paymentRequest(uid), "Payment request retrieved");
   }
 
+  /**
+   * The vouchers, codes masked. Those who issue vouchers ({@code sales.voucher}) see the list, not
+   * every seller: {@code sales.view} let any cashier of any branch read the list (QA-SALES-5).
+   */
   @GetMapping("/vouchers")
-  @Access(scope = AccessScope.TENANT_OPTIONAL_BRANCH, permission = "sales.view")
+  @Access(scope = AccessScope.TENANT_OPTIONAL_BRANCH, permission = "sales.voucher")
   public ApiResponse<Page<VoucherView>> vouchers(
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) Integer limit) {
@@ -111,6 +115,7 @@ public class PaymentsHandler {
   public record VoucherRequest(
       String code, BigDecimal value, LocalDate expiresOn, String holderName, String paidBy) {}
 
+  /** Issues a voucher; the answer carries its full code, the only one that does (QA-SALES-5). */
   @Idempotent
   @PostMapping("/vouchers")
   @ResponseStatus(HttpStatus.CREATED)

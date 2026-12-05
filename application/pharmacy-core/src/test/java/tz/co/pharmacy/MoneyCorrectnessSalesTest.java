@@ -533,13 +533,15 @@ class MoneyCorrectnessSalesTest extends IntegrationTest {
     return byMethod;
   }
 
+  /** The list shows codes masked to their last four characters (QA-SALES-5). */
   private String voucherOf(String code, String field) {
+    String masked = "••••" + code.substring(code.length() - 4);
     List<Object> values =
         admin
             .get("/api/v1/vouchers")
             .expect(200)
             .json()
-            .read("$.data.items[?(@.code == '%s')]%s".formatted(code, field.substring(1)));
+            .read("$.data.items[?(@.code == '%s')]%s".formatted(masked, field.substring(1)));
     return String.valueOf(values.getFirst());
   }
 
