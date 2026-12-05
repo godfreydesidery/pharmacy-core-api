@@ -1090,7 +1090,7 @@ class SaleServiceImpl implements SaleService {
                     new PaymentView(
                         p.getMethod(),
                         p.getAmount(),
-                        p.getReference(),
+                        shownReference(p.getMethod(), p.getReference()),
                         p.getCurrency(),
                         p.getExchangeRate().stripTrailingZeros(),
                         p.getBaseAmount(),
@@ -1164,7 +1164,12 @@ class SaleServiceImpl implements SaleService {
             ? List.of(
                 new SaleRefundView(saleReturn.getRefundMethod(), saleReturn.getRefundTotal(), null))
             : saleReturn.getRefunds().stream()
-                .map(r -> new SaleRefundView(r.getMethod(), r.getAmount(), r.getReference()))
+                .map(
+                    r ->
+                        new SaleRefundView(
+                            r.getMethod(),
+                            r.getAmount(),
+                            shownReference(r.getMethod(), r.getReference())))
                 .toList(),
         saleReturn.getFiscalStatus(),
         saleReturn.getFiscalReference());
@@ -1253,5 +1258,17 @@ class SaleServiceImpl implements SaleService {
       }
     }
     return recorded;
+  }
+
+  /**
+   * A payment's or refund's reference as a sale, receipt or return shows it: a voucher's code
+   * masked ({@code ••••} and its last four characters), since the code spends the voucher and sales
+   * are seen by every cashier (QA-SALES-5). The stored reference keeps the full code: a refund puts
+   * the money back onto that voucher.
+   */
+  private static String shownReference(PaymentMethod method, String reference) {
+    return method == PaymentMethod.VOUCHER && reference != null
+        ? tz.co.pharmacy.modules.sales.events.VoucherIssued.masked(reference)
+        : reference;
   }
 }

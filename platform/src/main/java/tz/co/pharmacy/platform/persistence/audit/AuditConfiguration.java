@@ -29,8 +29,9 @@ public class AuditConfiguration {
   private static final Logger log = LoggerFactory.getLogger(AuditConfiguration.class);
 
   @Bean
-  AuditLog auditLog(DataSource dataSource, ObjectProvider<AuditLabels> labels) {
-    return new JdbcAuditLog(new JdbcTemplate(dataSource), labels);
+  AuditLog auditLog(
+      DataSource dataSource, ObjectProvider<AuditLabels> labels, ObjectProvider<AuditMasks> masks) {
+    return new JdbcAuditLog(new JdbcTemplate(dataSource), labels, masks);
   }
 
   /**

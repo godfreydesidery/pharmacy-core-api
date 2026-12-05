@@ -116,6 +116,21 @@ class TenantDataService implements TenantData {
 
   private static final Set<String> MESSAGE_TEXT = Set.of("body", "html_body", "subject");
 
+  /**
+   * Tables with a {@code tenant_uid} that stay out of the export. The idempotency replay cache
+   * keeps the full answer of each money-moving POST for 24 hours, a new voucher's full code among
+   * them: a technical cache, not the pharmacy's records (QA-PRIV-3).
+   */
+  private static final Set<String> LEFT_OUT = Set.of("platform.idempotency_keys");
+
+  /**
+   * An audit entry about a voucher (its code, and the label taken from it) or about a refund put
+   * back onto a voucher (its reference is the voucher's code).
+   */
+  private static final String VOUCHER_ENTRY =
+      "(entity_type = 'Voucher' or (entity_type = 'SaleReturnRefund'"
+          + " and coalesce(\"after\"->>'method', \"before\"->>'method') = 'VOUCHER'))";
+
   private static final Set<Integer> NUMBERS =
       Set.of(
           Types.BIGINT,
@@ -287,7 +302,8 @@ class TenantDataService implements TenantData {
     manifest.put(
         "leftOut",
         "password and code hashes, session and link tokens, provider secrets, the platform's"
-            + " internal notes on the pharmacy");
+            + " internal notes on the pharmacy, the idempotency replay cache; voucher codes are"
+            + " masked to their last four characters");
     manifest.put(
         "consistency",
         "each table is read in pages between startedAt and exportedAt; a row written meanwhile"
@@ -325,17 +341,89 @@ class TenantDataService implements TenantData {
   }
 
   /**
-   * A voucher's code spends it, so it leaves masked to its last four characters, as in the
-   * voucher.issued event (QA-PRIV-1): the export names the voucher without carrying its value.
+   * How one column of {@code table} is read: a message's text masked ({@link #maskedText}), and a
+   * voucher's code masked to its last four characters, as in the voucher.issued event. The code
+   * spends the voucher, so the export names it without carrying its value (QA-PRIV-1): in the
+   * vouchers themselves, as the reference of a payment or refund by voucher, and where the audit
+   * trail names a voucher by it, in its values and its label (QA-PRIV-3).
    */
-  private static String maskedVoucherCode() {
-    return "case when \"code\" is null then null when length(\"code\") <= 4 then '••••' else"
-        + " '••••' || right(\"code\", 4) end as \"code\"";
+  private static String selected(String table, String column) {
+    String quoted = '"' + column + '"';
+    return switch (table) {
+      case "notifications.messages" -> MESSAGE_TEXT.contains(column) ? maskedText(column) : quoted;
+      case "sales.vouchers" -> "code".equals(column) ? lastFour(quoted) + " as " + quoted : quoted;
+      case "sales.sale_payments", "sales.sale_return_refunds" ->
+          "reference".equals(column)
+              ? "case when method = 'VOUCHER' then "
+                  + lastFour(quoted)
+                  + " else "
+                  + quoted
+                  + " end as "
+                  + quoted
+              : quoted;
+      case "audit.entries" ->
+          switch (column) {
+            case "before", "after" ->
+                "case when entity_type = 'Voucher' then "
+                    + maskedMember(quoted, "code")
+                    + " when "
+                    + VOUCHER_ENTRY
+                    + " then "
+                    + maskedMember(quoted, "reference")
+                    + " else "
+                    + quoted
+                    + " end as "
+                    + quoted;
+            case "label" ->
+                "case when "
+                    + VOUCHER_ENTRY
+                    + " then "
+                    + lastFour(quoted)
+                    + " else "
+                    + quoted
+                    + " end as "
+                    + quoted;
+            default -> quoted;
+          };
+      default -> quoted;
+    };
   }
 
-  /** schema.table of every table with a tenant_uid; quoted names come from the catalogue. */
+  /** {@code ••••} and the last four characters of the text {@code expression}; null stays null. */
+  private static String lastFour(String expression) {
+    return "case when "
+        + expression
+        + " is null then null when length("
+        + expression
+        + ") <= 4 then '••••' else '••••' || right("
+        + expression
+        + ", 4) end";
+  }
+
+  /** The jsonb {@code document} with its text member {@code member} masked by {@link #lastFour}. */
+  private static String maskedMember(String document, String member) {
+    String value = document + "->>'" + member + "'";
+    return "case when "
+        + value
+        + " is null then "
+        + document
+        + " else jsonb_set("
+        + document
+        + ", array['"
+        + member
+        + "'], to_jsonb("
+        + lastFour(value)
+        + ")) end";
+  }
+
+  /**
+   * schema.table of every table with a tenant_uid but those {@link #LEFT_OUT}; quoted names come
+   * from the catalogue.
+   */
   private List<String> tables() {
-    return jdbc.query(TENANT_TABLES, (rs, i) -> rs.getString(1) + "." + rs.getString(2));
+    return jdbc.query(TENANT_TABLES, (rs, i) -> rs.getString(1) + "." + rs.getString(2)).stream()
+        .filter(table -> !LEFT_OUT.contains(table))
+        .toList();
   }
 
   private Query tableQuery(UUID tenantUid, String table) {
@@ -350,16 +438,10 @@ class TenantDataService implements TenantData {
                   String.class,
                   name[0],
                   name[1]);
-          boolean messages = "notifications".equals(name[0]) && "messages".equals(name[1]);
-          boolean vouchers = "sales".equals(name[0]) && "vouchers".equals(name[1]);
           List<String> kept =
               columns.stream()
                   .filter(c -> !SECRET.matcher(c).matches())
-                  .map(
-                      c ->
-                          messages && MESSAGE_TEXT.contains(c)
-                              ? maskedText(c)
-                              : vouchers && "code".equals(c) ? maskedVoucherCode() : '"' + c + '"')
+                  .map(c -> selected(table, c))
                   .toList();
           return new Query(
               String.join(", ", kept),

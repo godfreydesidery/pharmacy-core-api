@@ -37419,7 +37419,7 @@
     },
     "/api/v1/vouchers" : {
       "get" : {
-        "description" : "**Access:** scope TENANT_OPTIONAL_BRANCH; permission `sales.view`.",
+        "description" : "**Access:** scope TENANT_OPTIONAL_BRANCH; permission `sales.voucher`.",
         "operationId" : "PaymentsHandler_vouchers",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -37477,7 +37477,7 @@
           }
         },
         "tags" : [ "payments-handler" ],
-        "x-permission" : "sales.view",
+        "x-permission" : "sales.voucher",
         "x-scope" : "TENANT_OPTIONAL_BRANCH"
       },
       "post" : {

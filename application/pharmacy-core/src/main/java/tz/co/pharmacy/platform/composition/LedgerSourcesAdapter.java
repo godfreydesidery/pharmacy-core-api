@@ -15,7 +15,9 @@ import tz.co.pharmacy.modules.finance.ports.outbound.LedgerSources;
  * The documents the ledger posts after commit, read straight from each module's table (as the
  * tenant export does): one cheap range query, under the caller's transaction and the tenant's
  * row-level security. Each row carries the journal source type its posting uses (see
- * LedgerReactions and CreditReactions); documents worth nothing post no entry and are left out.
+ * LedgerReactions and CreditReactions); documents worth nothing post no entry and are left out. A
+ * voucher is named by its code masked to the last four characters, as in the voucher.issued event:
+ * the code spends it (QA-SALES-5).
  */
 @Component
 class LedgerSourcesAdapter implements LedgerSources {
@@ -32,7 +34,9 @@ class LedgerSourcesAdapter implements LedgerSources {
         from sales.sale_return_lines l join sales.sale_returns r on r.id = l.return_id
        where l.released_at >= ? and l.released_at < ? and l.cost <> 0
       union all
-      select 'VOUCHER', uid, code, branch_uid, created_at from sales.vouchers
+      select 'VOUCHER', uid,
+             case when length(code) <= 4 then '••••' else '••••' || right(code, 4) end,
+             branch_uid, created_at from sales.vouchers
        where created_at >= ? and created_at < ?
       union all
       select 'GOODS_RECEIPT', uid, number, branch_uid, created_at from purchasing.goods_receipts

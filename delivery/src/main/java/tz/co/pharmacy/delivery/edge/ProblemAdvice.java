@@ -105,6 +105,55 @@ public class ProblemAdvice {
     return problem(415, "unsupported_media_type", "Send application/json.", null);
   }
 
+  /**
+   * A file route (an import, an upload) sent something other than multipart/form-data, such as JSON
+   * (QA-API-3): 415, never a 500. A multipart body that cannot be parsed is 400. A client's
+   * mistake, so logged at DEBUG.
+   */
+  @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+  ResponseEntity<ProblemDetail> notMultipart(
+      org.springframework.web.multipart.MultipartException exception,
+      jakarta.servlet.http.HttpServletRequest request) {
+    log.debug("Not a usable multipart request: {}", exception.toString());
+    String contentType = request.getContentType();
+    if (contentType == null
+        || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("multipart/")) {
+      return problem(415, "unsupported_media_type", "Send the file as multipart/form-data.", null);
+    }
+    return problem(400, "malformed_request", "The multipart body could not be read.", null);
+  }
+
+  /** A multipart request without the part the route needs, such as {@code file}: 400. */
+  @ExceptionHandler(
+      org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+  ResponseEntity<ProblemDetail> missingPart(
+      org.springframework.web.multipart.support.MissingServletRequestPartException exception) {
+    String part = exception.getRequestPartName();
+    return problem(400, "missing_part", "Send the " + part + " part.", part);
+  }
+
+  /**
+   * The Accept header names no type the route produces, such as the live notification stream
+   * (text/event-stream) asked for as application/json (QA-API-3): 406, logged at DEBUG. The
+   * problem's content type is set on the answer, so writing it never negotiates again against the
+   * Accept header that was just refused.
+   */
+  @ExceptionHandler(org.springframework.web.HttpMediaTypeNotAcceptableException.class)
+  ResponseEntity<ProblemDetail> notAcceptable(
+      org.springframework.web.HttpMediaTypeNotAcceptableException exception) {
+    log.debug("Not acceptable: {}", exception.getMessage());
+    java.util.List<MediaType> supported = exception.getSupportedMediaTypes();
+    String detail =
+        supported == null || supported.isEmpty()
+            ? "This route cannot answer in a type the Accept header allows."
+            : "This route answers in "
+                + supported.stream()
+                    .map(MediaType::toString)
+                    .collect(java.util.stream.Collectors.joining(" or "))
+                + ".";
+    return problem(406, "not_acceptable", detail, null);
+  }
+
   @ExceptionHandler(OptimisticLockingFailureException.class)
   ResponseEntity<ProblemDetail> stale(OptimisticLockingFailureException exception) {
     return problem(
@@ -155,6 +204,16 @@ public class ProblemAdvice {
     return false;
   }
 
+  /** The SQLState of the first SQL exception among a failure's causes, or null. */
+  static String sqlState(Throwable failure) {
+    for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+      if (t instanceof java.sql.SQLException sql && sql.getSQLState() != null) {
+        return sql.getSQLState();
+      }
+    }
+    return null;
+  }
+
   /** Seconds a client waits before retrying a request the database was too busy for. */
   static final long DATABASE_BUSY_RETRY_SECONDS = 2;
 
@@ -190,11 +249,26 @@ public class ProblemAdvice {
   @ExceptionHandler(DataIntegrityViolationException.class)
   ResponseEntity<ProblemDetail> integrity(DataIntegrityViolationException exception) {
     String cause = String.valueOf(exception.getMostSpecificCause().getMessage());
-    if (cause.contains("numeric field overflow") || cause.contains("value too long")) {
+    String state = sqlState(exception);
+    if (cause.contains("numeric field overflow")
+        || cause.contains("value too long")
+        || "22001".equals(state)
+        || "22003".equals(state)) {
       // A number or a text bigger than the column holds is a bad input, not a conflict
       // (QA-FILES-1).
       log.info("Value out of range: {}", cause);
       return problem(422, "value_out_of_range", "A number or a text is too large.", null);
+    }
+    if ("22021".equals(state) || "22P05".equals(state)) {
+      // A character the database cannot store, such as a NUL byte (QA-API-3): a bad input.
+      log.info("Text the database cannot store: {}", cause);
+      return problem(422, "invalid_text", "A text holds a character that cannot be stored.", null);
+    }
+    if (state != null && state.startsWith("22")) {
+      // Any other data exception (SQLState class 22) is a value the database refused, never a
+      // conflict with another record (QA-API-3).
+      log.info("Value refused by the database: {}", cause);
+      return problem(422, "invalid_value", "A value is not valid.", null);
     }
     log.warn("Integrity violation: {}", cause);
     return problem(409, "conflict", "This conflicts with an existing record.", null);
