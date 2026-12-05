@@ -175,7 +175,8 @@ public class Approvals {
                   + " used; ask again.")
           .with("action", action)
           .with("amount", value)
-          .with("reference", reference);
+          .with("reference", reference)
+          .with("selfApproval", selfApprovalAllowed());
     }
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("action", action);
