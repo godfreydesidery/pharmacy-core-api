@@ -101,6 +101,17 @@ class ApproversImpl implements Approvers {
         reads.execute(status -> users.findByEmail(normalised).filter(User::isActive).orElse(null));
     guard.checkAccount(user, normalised, from.ip(), now);
     boolean passwordRight = user != null && passwords.matches(password, user.getPasswordHash());
+    if (passwordRight && user.isTwoFactorEnabled() && (code == null || code.isBlank())) {
+      // A missing code is not a wrong guess (NIST SP 800-63B: count failed attempts, not
+      // incomplete ones). The approval dialog asks for the code only after this answer, so counting
+      // it cost a strike on every approval by a two-factor manager: the till locked after two and
+      // the manager's account after five (QA-AUTH-7). A wrong password or code still counts.
+      throw Refusal.invalid(
+              "approver_code_required",
+              "The approver's account uses an authenticator app: enter its code too.",
+              "code")
+          .with("codeRequired", true);
+    }
     boolean codeRight =
         passwordRight
             && (!user.isTwoFactorEnabled()
@@ -124,13 +135,6 @@ class ApproversImpl implements Approvers {
               user, normalised, from, now, passwordRight ? "approval_code" : "approval");
       if (locked) {
         throw guard.locked(guard.lockFor());
-      }
-      if (passwordRight && (code == null || code.isBlank())) {
-        throw Refusal.invalid(
-                "approver_code_required",
-                "The approver's account uses an authenticator app: enter its code too.",
-                "code")
-            .with("codeRequired", true);
       }
       if (passwordRight) {
         throw Refusal.invalid("invalid_code", "That code is not right.", "code");

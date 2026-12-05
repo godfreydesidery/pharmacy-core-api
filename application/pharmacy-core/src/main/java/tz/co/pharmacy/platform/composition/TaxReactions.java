@@ -10,6 +10,10 @@ import tz.co.pharmacy.platform.bus.EventScopes;
 /**
  * The pharmacy's standard VAT rate changed (STD-2): every STANDARD product is sold at it from now
  * on. After the settings commit, through the outbox, so a failure is delivered again.
+ *
+ * <p>The event only says that the rate changed. The catalogue applies the rate the settings hold
+ * when it runs, not the one in the event, because two quick changes are delivered in the background
+ * and may finish in either order (QA-FIN-7).
  */
 @Component
 public class TaxReactions {
@@ -25,7 +29,6 @@ public class TaxReactions {
   @Async
   @TransactionalEventListener
   public void on(StandardVatRateChanged event) {
-    EventScopes.run(
-        event.metadata(), SERVICE, () -> catalogue.applyStandardVatRate(event.ratePercent()));
+    EventScopes.run(event.metadata(), SERVICE, catalogue::applyStandardVatRate);
   }
 }

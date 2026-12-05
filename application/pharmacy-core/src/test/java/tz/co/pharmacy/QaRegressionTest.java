@@ -160,6 +160,48 @@ class QaRegressionTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "QA-AUTH-7: asking a two-factor approver for the code is not a strike; approvals keep working")
+  void missingApproverCodeIsNotAStrike() {
+    Api owner = anonymous.as(adminToken);
+    String secret = owner.post("/api/v1/auth/2fa/setup", "{}").expect(200).string("$.data.secret");
+    java.util.List<String> recovery =
+        owner
+            .post(
+                "/api/v1/auth/2fa/enable",
+                "{\"code\":\"" + Totp.code(secret, Instant.now()) + "\"}")
+            .expect(200)
+            .json()
+            .read("$.data.recoveryCodes");
+
+    // As the web dialog does it: first without the code, then with it. Three times in a row (one
+    // code each; a recovery code goes through the same second-factor check as a fresh TOTP code).
+    for (int round = 0; round < 3; round++) {
+      Response noCode = approveRaw(manager, "VOUCHER", 80_000, "Asha", null);
+      assertThat(noCode.expect(422).string("$.reason")).isEqualTo("approver_code_required");
+      approveRaw(manager, "VOUCHER", 80_000, "Asha", recovery.get(round)).expect(201);
+    }
+    // Five more code-less asks from one till: still not a lock on the till or on the manager.
+    for (int i = 0; i < 5; i++) {
+      assertThat(
+              approveRaw(manager, "VOUCHER", 80_000, "Asha", null).expect(422).string("$.reason"))
+          .isEqualTo("approver_code_required");
+    }
+    approveRaw(manager, "VOUCHER", 80_000, "Asha", recovery.get(3)).expect(201);
+    Integer failures =
+        new JdbcTemplate(dataSource)
+            .queryForObject(
+                "select failed_sign_ins from access.users where email = ?",
+                Integer.class,
+                adminEmail);
+    assertThat(failures).isZero();
+    // A wrong code still counts.
+    assertThat(
+            approveRaw(manager, "VOUCHER", 80_000, "Asha", "000000").expect(422).string("$.reason"))
+        .isEqualTo("invalid_code");
+  }
+
+  @Test
   @DisplayName("QA-AUTH-3: the approval box stops a requester after three wrong passwords")
   void approvalGuessesAreLimited() {
     for (int i = 0; i < 3; i++) {

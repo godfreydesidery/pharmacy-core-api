@@ -21,6 +21,15 @@ public final class Staff {
    */
   public static Login login(
       Api admin, Api anonymous, String name, String roleCode, String password) {
+    return login(admin, anonymous, name, roleCode, password, null);
+  }
+
+  /**
+   * As {@link #login(Api, Api, String, String, String)}, limited to one branch when {@code
+   * branchUid} is given (every branch when null).
+   */
+  public static Login login(
+      Api admin, Api anonymous, String name, String roleCode, String password, String branchUid) {
     List<String> roles =
         admin
             .get("/api/v1/roles")
@@ -33,9 +42,15 @@ public final class Staff {
             .post(
                 "/api/v1/users/managed",
                 """
-                {"username":"%s","name":"%s","roleUid":"%s","allBranches":true}
+                {"username":"%s","name":"%s","roleUid":"%s",%s}
                 """
-                    .formatted(username, name, roles.getFirst()))
+                    .formatted(
+                        username,
+                        name,
+                        roles.getFirst(),
+                        branchUid == null
+                            ? "\"allBranches\":true"
+                            : "\"allBranches\":false,\"branchUids\":[\"" + branchUid + "\"]"))
             .expect(201);
     String signIn = created.string("$.data.signIn");
     String temporary = created.string("$.data.temporaryPassword");

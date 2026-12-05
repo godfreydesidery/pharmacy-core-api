@@ -21,6 +21,9 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.AopTestUtils;
+import tz.co.pharmacy.modules.tenancy.events.StandardVatRateChanged;
+import tz.co.pharmacy.platform.composition.TaxReactions;
+import tz.co.pharmacy.platform.kernel.EventMetadata;
 import tz.co.pharmacy.platform.persistence.jobs.JobRuns;
 import tz.co.pharmacy.support.Api;
 import tz.co.pharmacy.support.Api.Response;
@@ -513,6 +516,51 @@ class FiscalAndVatTest extends IntegrationTest {
                     .formatted(UUID.randomUUID(), lotion))
             .expect(201);
     assertThat(sale.read("$.data.taxTotal", Double.class)).isEqualTo(162.76);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-FIN-7: two quick rate changes end at the last saved rate, whatever order they finish in")
+  void lastSavedRateWins() {
+    admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":100}").expect(200);
+    admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":18}").expect(200);
+    eventually(() -> rateOf(lotion) == 18.0);
+
+    // The 100% change's work finishing last, as observed on 5 Dec 2026: delivered again now, it
+    // must apply the rate the settings hold (18%), not the one it carries.
+    TaxReactions reactions =
+        AopTestUtils.getUltimateTargetObject(context.getBean(TaxReactions.class));
+    reactions.on(
+        new StandardVatRateChanged(
+            new EventMetadata(
+                UUID.randomUUID(),
+                "settings.standard_vat_rate_changed",
+                UUID.fromString(tenantUid),
+                null,
+                java.time.Instant.now(),
+                "test",
+                "qa-fin-7"),
+            new java.math.BigDecimal("100")));
+    assertThat(rateOf(lotion)).isEqualTo(18.0);
+    assertThat(rateOf(paracetamol)).isEqualTo(0.0);
+    Response sale =
+        till.post(
+                "/api/v1/sales",
+                """
+                {"idempotencyKey":"%s","lines":[{"productUid":"%s","quantity":1}],
+                 "payments":[{"method":"CASH","amount":1180}]}
+                """
+                    .formatted(UUID.randomUUID(), lotion))
+            .expect(201);
+    // 1,180 with 18% inside: VAT 180.
+    assertThat(sale.read("$.data.taxTotal", Double.class)).isEqualTo(180.0);
+  }
+
+  private double rateOf(String product) {
+    return admin
+        .get("/api/v1/products/" + product)
+        .expect(200)
+        .read("$.data.taxRatePercent", Double.class);
   }
 
   // ------------------------------------------------------------------ helpers

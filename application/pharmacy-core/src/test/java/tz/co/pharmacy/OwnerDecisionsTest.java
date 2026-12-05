@@ -28,6 +28,7 @@ import tz.co.pharmacy.platform.persistence.TenantContext;
 import tz.co.pharmacy.support.Api;
 import tz.co.pharmacy.support.Api.Response;
 import tz.co.pharmacy.support.IntegrationTest;
+import tz.co.pharmacy.support.Staff;
 
 /**
  * The owner's decisions of 24 Nov 2026 (Batch 10, stream 5): the pharmacy settings for shared
@@ -467,6 +468,92 @@ class OwnerDecisionsTest extends IntegrationTest {
                 .toString())
         .contains("SDN-HQ-000001");
     assertBooksBalance();
+  }
+
+  @Test
+  @DisplayName(
+      "QA-FIN-4: a manager of one branch neither issues nor reads another branch's debit notes")
+  void debitNotesStayInTheirBranch() {
+    String lotion = product("Face Cream 30ml", "COSMETIC", 1180, "STANDARD");
+    opening(lotion, "F", LocalDate.now(DAR).plusYears(2).toString(), 10, 200);
+    String customer =
+        admin
+            .post("/api/v1/customers", "{\"name\":\"Rehema Ali\",\"phone\":\"+255700000333\"}")
+            .expect(201)
+            .string("$.data.uid");
+    String sale = sell(lines(lotion, 1), 1180, customer).string("$.data.uid");
+    String supplier =
+        admin
+            .post("/api/v1/suppliers", "{\"name\":\"Coast Supplier\",\"paymentTerms\":\"NET_30\"}")
+            .expect(201)
+            .string("$.data.uid");
+    String receipt = receive(supplier, "[" + line(lotion, 1, 500) + "]", 90);
+
+    String other =
+        admin
+            .post("/api/v1/branches", "{\"code\":\"ARU\",\"name\":\"Arusha\"}")
+            .expect(201)
+            .string("$.data.uid");
+    String password = "Manager#2026x-strong";
+    Staff.Login aru =
+        Staff.login(admin, anonymous, "Arusha Manager", "BRANCH_MANAGER", password, other);
+    Api arusha = anonymous.as(anonymous.signIn(aru.signIn(), password)).in(tenantUid, other);
+    Api noBranch = anonymous.as(anonymous.signIn(aru.signIn(), password)).in(tenantUid, null);
+
+    for (Api caller : List.of(arusha, noBranch)) {
+      assertThat(
+              caller
+                  .post(
+                      "/api/v1/sales/" + sale + "/debit-notes",
+                      "{\"netAmount\":50,\"reason\":\"Not my branch\"}")
+                  .expect(404)
+                  .string("$.reason"))
+          .isEqualTo("sale_not_found");
+      assertThat(
+              caller.get("/api/v1/sales/" + sale + "/debit-notes").expect(404).string("$.reason"))
+          .isEqualTo("sale_not_found");
+      assertThat(
+              caller
+                  .post(
+                      "/api/v1/goods-receipts/" + receipt + "/debit-notes",
+                      "{\"netAmount\":50,\"vatAmount\":9,\"reason\":\"Not my branch\"}")
+                  .expect(404)
+                  .string("$.reason"))
+          .isEqualTo("goods_receipt_not_found");
+      assertThat(
+              caller
+                  .get("/api/v1/goods-receipts/" + receipt + "/debit-notes")
+                  .expect(404)
+                  .string("$.reason"))
+          .isEqualTo("goods_receipt_not_found");
+    }
+    // Nothing was written: the pharmacy's admin sees no note on either.
+    assertThat(
+            admin
+                .get("/api/v1/sales/" + sale + "/debit-notes")
+                .expect(200)
+                .json()
+                .read("$.data", List.class))
+        .isEmpty();
+    assertThat(
+            admin
+                .get("/api/v1/goods-receipts/" + receipt + "/debit-notes")
+                .expect(200)
+                .json()
+                .read("$.data", List.class))
+        .isEmpty();
+
+    // The pharmacy's admin, who works at every branch, still issues both.
+    admin
+        .post(
+            "/api/v1/sales/" + sale + "/debit-notes",
+            "{\"netAmount\":50,\"reason\":\"Under-billed\"}")
+        .expect(201);
+    admin
+        .post(
+            "/api/v1/goods-receipts/" + receipt + "/debit-notes",
+            "{\"netAmount\":50,\"vatAmount\":9,\"reason\":\"Price corrected\"}")
+        .expect(201);
   }
 
   // ------------------------------------------------------------------ helpers
