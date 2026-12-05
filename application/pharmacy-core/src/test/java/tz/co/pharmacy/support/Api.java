@@ -74,6 +74,14 @@ public final class Api {
     return call(request);
   }
 
+  /** A POST of {@code body} sent as exactly {@code contentType}, such as a hand-made multipart. */
+  public Response postRaw(String path, String contentType, byte[] body) {
+    HttpRequest.Builder request = request(path);
+    request.header("Content-Type", contentType);
+    request.POST(HttpRequest.BodyPublishers.ofByteArray(body));
+    return call(request);
+  }
+
   public Response put(String path, String json) {
     return send("PUT", path, json);
   }

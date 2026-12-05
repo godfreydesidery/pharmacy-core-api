@@ -12,10 +12,17 @@ public final class Checks {
 
   private Checks() {}
 
-  /** A trimmed, non-blank text of at most {@code max} characters. */
+  /**
+   * A trimmed, non-blank text of at most {@code max} characters, without a NUL character (the
+   * database cannot store one, QA-API-3).
+   */
   public static String text(String value, String field, int max) {
     if (value == null || value.isBlank()) {
       throw Refusal.invalid("invalid_" + snake(field), field + " is required.", field);
+    }
+    if (value.indexOf('\u0000') >= 0) {
+      throw Refusal.invalid(
+          "invalid_" + snake(field), field + " must not contain a NUL character.", field);
     }
     String trimmed = value.trim();
     if (trimmed.length() > max) {
