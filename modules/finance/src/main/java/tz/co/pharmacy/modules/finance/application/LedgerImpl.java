@@ -245,7 +245,9 @@ class LedgerImpl implements Ledger {
     writer.post(
         STOCK_ADJUSTMENT,
         movementUid,
-        "ADJ-" + movementUid.toString().substring(0, 8).toUpperCase(),
+        // The whole uid (QA-STOCK-1): its first characters are a timestamp that adjustments made
+        // within a minute or so share, so they named no one adjustment.
+        "ADJ-" + movementUid.toString().toUpperCase(),
         "Stock adjustment: " + reference,
         branchUid,
         date,

@@ -206,8 +206,8 @@ class CustomerCreditImpl implements CustomerCredit {
     UUID customerUid = Checks.required(c.customerUid(), "customerUid");
     accountOf(customerUid);
     BigDecimal paid = positive(c.amount(), "amount");
-    String method =
-        c.method() == null || c.method().isBlank() ? "CASH" : c.method().trim().toUpperCase();
+    // QA-FIN-9: real money in only; the refusal names the request's own field, "method".
+    String method = MoneyIn.parse(c.method(), MoneyIn.CASH, "method").name();
     LocalDate date = c.date() == null ? today() : c.date();
     String base = currency.baseCurrency();
     String paidIn =

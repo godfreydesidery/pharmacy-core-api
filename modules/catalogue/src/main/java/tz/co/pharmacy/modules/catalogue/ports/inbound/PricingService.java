@@ -24,7 +24,11 @@ public interface PricingService {
 
   /**
    * Creates ({@code uid} null) or replaces a price list and its items. A change that names no items
-   * (null or empty) keeps the plan's items.
+   * (null or empty) keeps the plan's items. On an active plan, a new or lower price (or a new or
+   * deeper {@code adjustmentPercent}) more than the pharmacy's maximum discount below the Normal
+   * Sale price needs a manager's approval, as a deep promotion does (403 approval_required,
+   * DEEP_PROMOTION, amount the deepest percent below Normal); switching a plan on counts all of its
+   * prices. The same holds for an import, a bulk update and one price set in a plan.
    */
   PriceListView savePriceList(UUID uid, PriceListCommand command);
 
@@ -32,10 +36,17 @@ public interface PricingService {
 
   List<BranchPriceView> branchPrices();
 
-  /** Sets a product's price at a branch; a null price removes it. */
+  /**
+   * Sets a product's price at a branch; a null price removes it. A new or lower price more than the
+   * pharmacy's maximum discount below the Normal Sale price needs a manager's approval, as a deep
+   * promotion does (403 approval_required, DEEP_PROMOTION, amount the percent below Normal).
+   */
   void setBranchPrice(UUID productUid, UUID branchUid, BigDecimal price);
 
   List<PromotionView> promotions();
+
+  /** One promotion, switched on or off. */
+  java.util.Optional<PromotionView> promotion(UUID uid);
 
   /**
    * Creates ({@code uid} null) or changes a promotion. Saving one that is on and deeper than the

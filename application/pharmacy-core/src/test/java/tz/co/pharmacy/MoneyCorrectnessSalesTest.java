@@ -186,7 +186,9 @@ class MoneyCorrectnessSalesTest extends IntegrationTest {
     String patient = patient("Neema Kileo", "+255700000002");
     String other = patient("Juma Ally", "+255700000003");
     String member = member(patient, "NHIF-1");
-    // The branch sells the medicine at 8,000, not the catalogue's 10,000.
+    // The branch sells the medicine at 8,000, not the catalogue's 10,000: 20% below Normal, within
+    // the maximum discount, so no approval (QA-PRICE-1).
+    admin.put("/api/v1/settings", "{\"maxDiscountPercent\":20}").expect(200);
     admin
         .put(
             "/api/v1/branch-prices",

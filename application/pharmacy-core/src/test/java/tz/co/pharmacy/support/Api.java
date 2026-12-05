@@ -106,8 +106,18 @@ public final class Api {
     return upload(path, fileName, "application/octet-stream", content);
   }
 
+  /** As {@link #upload(String, String, byte[])} with extra headers, given as name, value… */
+  public Response upload(String path, String fileName, byte[] content, String... headers) {
+    return upload(path, fileName, "application/octet-stream", content, headers);
+  }
+
   /** A multipart upload of one part named file, sent as {@code contentType}. */
   public Response upload(String path, String fileName, String contentType, byte[] content) {
+    return upload(path, fileName, contentType, content, new String[0]);
+  }
+
+  private Response upload(
+      String path, String fileName, String contentType, byte[] content, String[] headers) {
     String boundary = "----pharmacy" + System.nanoTime();
     String crlf = "\r\n";
     byte[] head =
@@ -130,6 +140,9 @@ public final class Api {
     System.arraycopy(content, 0, body, head.length, content.length);
     System.arraycopy(tail, 0, body, head.length + content.length, tail.length);
     HttpRequest.Builder request = request(path);
+    for (int i = 0; i + 1 < headers.length; i += 2) {
+      request.header(headers[i], headers[i + 1]);
+    }
     request.header("Content-Type", "multipart/form-data; boundary=" + boundary);
     request.POST(HttpRequest.BodyPublishers.ofByteArray(body));
     return call(request);
