@@ -332,7 +332,10 @@ final class Postings {
 
   /**
    * The account money of a payment method sits in: CASH 1000, CARD or BANK 1010, MOBILE_MONEY 1020,
-   * INSURANCE 1110, CREDIT 1100, VOUCHER 2300 (spending prepaid value); anything else is cash.
+   * INSURANCE 1110, CREDIT 1100, VOUCHER 2300 (spending prepaid value); anything else is cash. For
+   * a till sale or refund, whose method is the sales PaymentMethod enum. A customer's payment on
+   * account maps through {@link PaidFrom#received} instead, which knows money-in methods only and
+   * defaults to nothing (QA-FIN-9).
    */
   static String paymentAccount(String method) {
     if (method == null) {

@@ -55,7 +55,10 @@ class ReceivablePostingsImpl implements ReceivablePostings {
   /**
    * Dr money in / Cr receivable for the credited base amount. The sub-cent difference of a foreign
    * payment (exact − credited) is rounded to cents and balanced through 7000; below a cent it posts
-   * nothing.
+   * nothing. Money in is cash 1000, bank 1010 (card, transfer, cheque) or mobile money 1020 only,
+   * through {@link PaidFrom}: not {@link Postings#paymentAccount}, whose CREDIT, VOUCHER and
+   * INSURANCE mappings and cash default suit a till sale but turned a customer's "payment" into
+   * free account credit (QA-FIN-9).
    */
   static List<Postings.Line> customerPaymentLines(
       BigDecimal amount,
@@ -69,7 +72,11 @@ class ReceivablePostingsImpl implements ReceivablePostings {
     BigDecimal received = Amounts.money(credited.add(difference));
     lines.add(
         new Postings.Line(
-            Postings.paymentAccount(method), received, Amounts.ZERO, currency, foreignAmount));
+            PaidFrom.received(method).accountCode(),
+            received,
+            Amounts.ZERO,
+            currency,
+            foreignAmount));
     lines.add(new Postings.Line(Postings.RECEIVABLE, Amounts.ZERO, credited));
     if (difference.signum() > 0) {
       lines.add(new Postings.Line(FX, Amounts.ZERO, difference));
