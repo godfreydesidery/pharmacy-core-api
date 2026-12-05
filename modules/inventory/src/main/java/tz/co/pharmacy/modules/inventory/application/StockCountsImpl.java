@@ -171,14 +171,15 @@ class StockCountsImpl implements StockCounts {
       line.moved(now - line.getExpected());
       int difference = line.getCounted() - now;
       if (difference < 0) {
-        loss = loss.add(batch.getUnitCost().multiply(BigDecimal.valueOf(-difference)));
+        loss = loss.add(controls.approvalValue(batch, difference));
       } else if (difference > 0) {
-        gain = gain.add(batch.getUnitCost().multiply(BigDecimal.valueOf(difference)));
+        gain = gain.add(controls.approvalValue(batch, difference));
       }
       controlled |= difference != 0 && controls.controlled(line.getProductUid());
     }
     // FRD-12 and QA-STOCK-1: the count is approved once for the whole document, its losses and its
-    // gains at cost, each judged against the limit on its own (a gain never nets a loss away): a
+    // gains at cost (a batch whose cost cannot value them at the product's reference cost,
+    // QA-STOCK-2), each judged against the limit on its own (a gain never nets a loss away): a
     // controlled medicine counted different either way always. Stock found inflates the register
     // and the books as much as stock lost.
     if (loss.signum() > 0 || gain.signum() > 0) {

@@ -15,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tz.co.pharmacy.modules.inventory.domain.Batch;
+import tz.co.pharmacy.modules.inventory.domain.CostShare;
 import tz.co.pharmacy.modules.inventory.domain.Movement;
 import tz.co.pharmacy.modules.inventory.domain.ProductRecord;
 import tz.co.pharmacy.modules.inventory.domain.StockLevel;
@@ -34,6 +35,7 @@ import tz.co.pharmacy.modules.inventory.ports.inbound.Transformations;
 import tz.co.pharmacy.modules.inventory.ports.outbound.ProductCatalogue;
 import tz.co.pharmacy.modules.inventory.ports.outbound.Recipes;
 import tz.co.pharmacy.platform.bus.DomainEventPublisher;
+import tz.co.pharmacy.platform.kernel.Amounts;
 import tz.co.pharmacy.platform.kernel.Checks;
 import tz.co.pharmacy.platform.kernel.ExecutionContext;
 import tz.co.pharmacy.platform.kernel.Page;
@@ -177,76 +179,190 @@ class TransformationsImpl implements Transformations {
       }
     }
     String given = Checks.optionalText(out.batchNumber(), "output.batchNumber", 64);
-    String batchNumber =
-        output.quantityOnly()
-            ? "-"
-            : given != null
-                ? given
-                : prefix(type)
-                    + "-"
-                    + today().format(DateTimeFormatter.BASIC_ISO_DATE)
-                    + "-"
-                    + number.substring(number.length() - 4);
+    String automatic =
+        prefix(type)
+            + "-"
+            + today().format(DateTimeFormatter.BASIC_ISO_DATE)
+            + "-"
+            + number.substring(number.length() - 4);
+    boolean named = given != null && !output.quantityOnly();
+    String batchNumber = output.quantityOnly() ? "-" : named ? given : automatic;
     BigDecimal unitCost =
         totalCost.divide(BigDecimal.valueOf(outputQuantity), 4, RoundingMode.HALF_UP);
-    LocalDate batchExpiry = expiry;
+
+    // MON-8 and QA-STOCK-3: the output is worth exactly what its inputs cost, never a cent more or
+    // less, and nothing is posted: a transformation moves value, it never makes or loses any.
+    int scale = CostShare.scaleFor(totalCost, Amounts.scale());
+    List<Placed> placed = new ArrayList<>();
     java.util.Optional<Batch> existing = batches.numbered(outputUid, batchNumber);
-    Batch batch =
-        existing.orElseGet(
-            () -> batches.save(new Batch(outputUid, batchNumber, batchExpiry, unitCost)));
+    long held = existing.map(this::held).orElse(0L);
+    if (existing.isPresent() && held > 0) {
+      // Into a batch already held: it takes the weighted average when that comes to a whole cost
+      // (the same cost always does). Otherwise a batch the user named is refused; the implicit
+      // batch of a QUANTITY product leaves it and the output becomes a batch of its own.
+      Batch batch = existing.get();
+      java.util.Optional<BigDecimal> averaged =
+          CostShare.average(batch.getUnitCost(), held, totalCost, outputQuantity, scale);
+      if (averaged.isPresent()) {
+        requireExpiry(output, batch, expiry);
+        placed.add(new Placed(batch, outputQuantity, averaged.get(), batch.getUnitCost()));
+      } else if (named) {
+        throw notExact(output, batch, held, totalCost, outputQuantity);
+      } else {
+        batchNumber = automatic;
+        existing = batches.numbered(outputUid, batchNumber);
+        held = existing.map(this::held).orElse(0L);
+        if (held > 0) {
+          throw notExact(output, existing.get(), held, totalCost, outputQuantity);
+        }
+      }
+    }
+    if (placed.isEmpty()) {
+      CostShare share = CostShare.of(totalCost, outputQuantity, scale);
+      if (share.belowMinorUnit()) {
+        throw Refusal.invalid(
+                "output_cost_below_minor_unit",
+                "The inputs cost "
+                    + totalCost.setScale(scale, RoundingMode.UNNECESSARY).toPlainString()
+                    + " and would make "
+                    + outputQuantity
+                    + " of "
+                    + output.getName()
+                    + ": each would be worth less than "
+                    + BigDecimal.ONE.movePointLeft(scale).toPlainString()
+                    + ", the smallest amount the books keep. Check the pack link or the quantity.",
+                "output.quantity")
+            .with("inputCost", totalCost)
+            .with("quantity", outputQuantity);
+      }
+      placed.add(
+          new Placed(
+              fresh(outputUid, batchNumber, expiry, existing, output),
+              share.majorUnits(),
+              share.majorCost(),
+              null));
+      if (!share.exact()) {
+        // The few units the cents left over go to a second batch, one minor unit apart: the two
+        // together are worth exactly the inputs (QA-STOCK-3).
+        String remainderNumber = "-".equals(batchNumber) ? automatic : batchNumber + "-R";
+        java.util.Optional<Batch> other = batches.numbered(outputUid, remainderNumber);
+        long otherHeld = other.map(this::held).orElse(0L);
+        if (otherHeld > 0 && other.get().getUnitCost().compareTo(share.minorCost()) != 0) {
+          throw notExact(output, other.get(), otherHeld, totalCost, outputQuantity);
+        }
+        placed.add(
+            new Placed(
+                fresh(outputUid, remainderNumber, expiry, other, output),
+                share.minorUnits(),
+                share.minorCost(),
+                otherHeld > 0 ? other.get().getUnitCost() : null));
+      }
+    }
+
+    int balance = (int) levels.quantityAt(branch, outputUid);
+    for (Placed into : placed) {
+      Batch batch = into.batch();
+      batch.costAt(into.cost());
+      balance += into.units();
+      levels
+          .lockAt(branch, batch)
+          .orElseGet(() -> levels.save(new StockLevel(branch, batch)))
+          .change(into.units());
+      Movement made =
+          movements.save(
+              new Movement(
+                  branch,
+                  output.getName(),
+                  batch,
+                  MovementType.TRANSFORM_IN,
+                  into.units(),
+                  balance,
+                  number,
+                  null,
+                  note));
+      // A batch held at another cost was re-costed (exactly, so no rounding): kept on the trail.
+      if (into.previousCost() != null && into.previousCost().compareTo(into.cost()) != 0) {
+        events.publish(
+            "stock.cost_averaged",
+            meta ->
+                new BatchCostAveraged(
+                    meta,
+                    outputUid,
+                    output.getName(),
+                    batch.getUid(),
+                    batch.getBatchNumber(),
+                    into.previousCost(),
+                    unitCost,
+                    batch.getUnitCost(),
+                    made.getUid(),
+                    BigDecimal.ZERO));
+      }
+    }
+    transformation.output(
+        outputUid, output.getName(), placed.getFirst().batch(), outputQuantity, unitCost);
+    return view(transformations.save(transformation));
+  }
+
+  /** Units of the output going into one batch at one cost (re-costing it from previousCost). */
+  private record Placed(Batch batch, int units, BigDecimal cost, BigDecimal previousCost) {}
+
+  /** The batch's units on every shelf of the pharmacy and in transit between them. */
+  private long held(Batch batch) {
+    return levels.quantityOfBatch(batch) + transfers.quantityInTransitOfBatch(batch.getUid());
+  }
+
+  /** The output's batch numbered so, holding nothing now (it takes the new cost), or a new one. */
+  private Batch fresh(
+      UUID productUid,
+      String batchNumber,
+      LocalDate expiry,
+      java.util.Optional<Batch> existing,
+      ProductRecord output) {
+    if (existing.isPresent()) {
+      requireExpiry(output, existing.get(), expiry);
+      return existing.get();
+    }
+    return batches.save(new Batch(productUid, batchNumber, expiry, BigDecimal.ZERO));
+  }
+
+  private static void requireExpiry(ProductRecord output, Batch batch, LocalDate expiry) {
     if (output.expiryTracked() && !expiry.equals(batch.getExpiryDate())) {
       throw Refusal.invalid(
           "batch_expiry_mismatch",
-          "Batch " + batchNumber + " is recorded with expiry " + batch.getExpiryDate() + ".",
+          "Batch "
+              + batch.getBatchNumber()
+              + " is recorded with expiry "
+              + batch.getExpiryDate()
+              + ".",
           "output.batchNumber");
     }
-    // MON-8: the output is worth exactly what its inputs cost. Into a batch already held it
-    // averages, as a receipt does; the cost is kept to the cent, and the difference that leaves
-    // (a few cents either way) is posted, so the stock at cost keeps matching the ledger.
-    BigDecimal previousCost = existing.isPresent() ? batch.getUnitCost() : null;
-    BigDecimal rounding =
-        batch.receiveValue(
-            existing.isPresent()
-                ? levels.quantityOfBatch(batch) + transfers.quantityInTransitOfBatch(batch.getUid())
-                : 0,
-            outputQuantity,
-            totalCost);
-    int before = (int) levels.quantityAt(branch, outputUid);
-    levels
-        .lockAt(branch, batch)
-        .orElseGet(() -> levels.save(new StockLevel(branch, batch)))
-        .change(outputQuantity);
-    Movement made =
-        movements.save(
-            new Movement(
-                branch,
-                output.getName(),
-                batch,
-                MovementType.TRANSFORM_IN,
-                outputQuantity,
-                before + outputQuantity,
-                number,
-                null,
-                note));
-    if (rounding.signum() != 0
-        || (previousCost != null && previousCost.compareTo(batch.getUnitCost()) != 0)) {
-      events.publish(
-          "stock.cost_averaged",
-          meta ->
-              new BatchCostAveraged(
-                  meta,
-                  outputUid,
-                  output.getName(),
-                  batch.getUid(),
-                  batch.getBatchNumber(),
-                  previousCost == null ? batch.getUnitCost() : previousCost,
-                  unitCost,
-                  batch.getUnitCost(),
-                  made.getUid(),
-                  rounding));
-    }
-    transformation.output(outputUid, output.getName(), batch, outputQuantity, unitCost);
-    return view(transformations.save(transformation));
+  }
+
+  /**
+   * 422 output_cost_not_exact: averaging the output into a batch already held at another cost would
+   * come between two cents, so the stock would be worth more or less than its inputs.
+   */
+  private static Refusal notExact(
+      ProductRecord output, Batch batch, long held, BigDecimal value, int quantity) {
+    return Refusal.invalid(
+            "output_cost_not_exact",
+            "Batch "
+                + batch.getBatchNumber()
+                + " of "
+                + output.getName()
+                + " holds "
+                + held
+                + " at "
+                + batch.getUnitCost().toPlainString()
+                + "; these "
+                + quantity
+                + " cost "
+                + value.toPlainString()
+                + " together, and the two do not average to a whole cost. Make them a batch of"
+                + " their own (another batch number, or none).",
+            "output.batchNumber")
+        .with("batch", batch.getBatchNumber())
+        .with("batchUnitCost", batch.getUnitCost());
   }
 
   @Override

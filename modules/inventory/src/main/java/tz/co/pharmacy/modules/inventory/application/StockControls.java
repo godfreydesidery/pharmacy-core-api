@@ -1,12 +1,21 @@
 package tz.co.pharmacy.modules.inventory.application;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tz.co.pharmacy.modules.inventory.domain.Batch;
+import tz.co.pharmacy.modules.inventory.domain.ProductRecord;
+import tz.co.pharmacy.modules.inventory.persistence.MovementRepository;
+import tz.co.pharmacy.modules.inventory.persistence.ProductRecordRepository;
+import tz.co.pharmacy.modules.inventory.persistence.StockLevelRepository;
+import tz.co.pharmacy.modules.inventory.ports.inbound.ProductSnapshot;
 import tz.co.pharmacy.modules.inventory.ports.outbound.ProductCatalogue;
 import tz.co.pharmacy.platform.approval.ApprovalActions;
 import tz.co.pharmacy.platform.approval.Approvals;
@@ -31,12 +40,31 @@ class StockControls {
 
   private static final String ONCE = StockControls.class.getName() + ".approved.";
 
+  /**
+   * QA-STOCK-2: a cost below this share of the product's Normal selling price does not value a
+   * write-off for its approval (a cost-0 bonus line, a batch at 0.01). Medicines are not bought for
+   * less than a tenth of what they sell for; a cost that low says nothing of what the units are
+   * worth.
+   */
+  static final BigDecimal COST_FLOOR_SHARE = new BigDecimal("0.10");
+
   private final Approvals approvals;
   private final ProductCatalogue catalogue;
+  private final MovementRepository movements;
+  private final StockLevelRepository levels;
+  private final ProductRecordRepository products;
 
-  StockControls(Approvals approvals, ProductCatalogue catalogue) {
+  StockControls(
+      Approvals approvals,
+      ProductCatalogue catalogue,
+      MovementRepository movements,
+      StockLevelRepository levels,
+      ProductRecordRepository products) {
     this.approvals = approvals;
     this.catalogue = catalogue;
+    this.movements = movements;
+    this.levels = levels;
+    this.products = products;
   }
 
   /** Whether the product is a controlled medicine now. */
@@ -83,6 +111,72 @@ class StockControls {
         controlled ? ApprovalActions.CONTROLLED_WRITE_OFF : ApprovalActions.STOCK_WRITE_OFF,
         value,
         reference);
+  }
+
+  /**
+   * QA-STOCK-2: what {@code units} of {@code batch} added or taken off are worth for deciding their
+   * approval: {@code units} × {@link #approvalUnitValue}. Only the approval is judged on it; the
+   * books still post the change at the batch's own cost.
+   */
+  BigDecimal approvalValue(Batch batch, long units) {
+    return approvalUnitValue(batch).multiply(BigDecimal.valueOf(Math.abs(units)));
+  }
+
+  /**
+   * QA-STOCK-2: what one unit of {@code batch} is worth for an approval. The batch's cost, when it
+   * can value the units: above zero and at least {@link #COST_FLOOR_SHARE} of the product's Normal
+   * selling price. Otherwise (a bonus line at cost 0, a batch at 0.01) the first of these that can:
+   *
+   * <ol>
+   *   <li>the product's latest cost from a goods receipt (what it is bought at now);
+   *   <li>its average cost over the stock held at a cost, at every branch;
+   *   <li>its Normal selling price.
+   * </ol>
+   *
+   * A product with no cost and no Normal price is worth 0 here (nothing to judge it on).
+   */
+  BigDecimal approvalUnitValue(Batch batch) {
+    java.util.UUID product = batch.getProductUid();
+    BigDecimal normal = normalPrice(product);
+    BigDecimal floor = normal.multiply(COST_FLOOR_SHARE);
+    if (values(batch.getUnitCost(), floor)) {
+      return batch.getUnitCost();
+    }
+    List<BigDecimal> latest = movements.receiptCosts(product, PageRequest.of(0, 1));
+    if (!latest.isEmpty() && values(latest.getFirst(), floor)) {
+      return latest.getFirst();
+    }
+    List<Object[]> held = levels.heldAtCost(product);
+    if (!held.isEmpty() && held.getFirst()[1] != null) {
+      BigDecimal units = new BigDecimal(held.getFirst()[1].toString());
+      if (units.signum() > 0) {
+        BigDecimal average =
+            new BigDecimal(held.getFirst()[0].toString()).divide(units, 2, RoundingMode.HALF_UP);
+        if (values(average, floor)) {
+          return average;
+        }
+      }
+    }
+    return normal;
+  }
+
+  private static boolean values(BigDecimal cost, BigDecimal floor) {
+    return cost != null && cost.signum() > 0 && cost.compareTo(floor) >= 0;
+  }
+
+  /** The product's Normal selling price now, from the catalogue (else inventory's snapshot). */
+  private BigDecimal normalPrice(java.util.UUID product) {
+    BigDecimal price =
+        catalogue
+            .product(product)
+            .map(ProductSnapshot::sellingPrice)
+            .orElseGet(
+                () ->
+                    products
+                        .findByProductUid(product)
+                        .map(ProductRecord::getSellingPrice)
+                        .orElse(null));
+    return price == null || price.signum() < 0 ? BigDecimal.ZERO : price;
   }
 
   /** {@link Approvals#require} and, when an approval was used, the manager who gave it. */
