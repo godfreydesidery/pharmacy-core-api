@@ -44,9 +44,11 @@ public interface StockService {
   Allocation returnToSupplier(UUID batchUid, int quantity, String reference);
 
   /**
-   * 422 insufficient_stock if it would go below zero; publishes stock.adjusted. A reduction needs a
-   * note (422 note_required) and a manager's approval for a controlled medicine
-   * (CONTROLLED_WRITE_OFF) or above the pharmacy's limit at cost (STOCK_WRITE_OFF).
+   * 422 insufficient_stock if it would go below zero; publishes stock.adjusted. Every adjustment, a
+   * reduction or an increase, needs a note (422 note_required) and a manager's approval for a
+   * controlled medicine (CONTROLLED_WRITE_OFF) or above the pharmacy's limit at cost
+   * (STOCK_WRITE_OFF). A loss reason (DAMAGE, THEFT_LOSS, EXPIRED_WRITE_OFF) cannot add stock: 422
+   * invalid_reason_code (QA-STOCK-1).
    */
   MovementView adjust(AdjustStockCommand command);
 

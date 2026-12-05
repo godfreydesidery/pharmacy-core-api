@@ -370,8 +370,10 @@ record StockLow(EventMetadata metadata, UUID productUid, String productName, int
 Batch 4 (the owner's stock controls of 23 Nov 2026, FRD-2, 5, 11, 12, 15):
 ```java
 // StockService
-//   adjust: a reduction needs a note (422 note_required) and approvals: CONTROLLED_WRITE_OFF for a
-//     controlled medicine (always), else STOCK_WRITE_OFF above the limit, at the batch's cost.
+//   adjust: every adjustment, reduction or increase (QA-STOCK-1), needs a note (422 note_required)
+//     and approvals: CONTROLLED_WRITE_OFF for a controlled medicine (always), else STOCK_WRITE_OFF
+//     above the limit, at the batch's cost; a loss reason (DAMAGE, THEFT_LOSS, EXPIRED_WRITE_OFF)
+//     on an increase is 422 invalid_reason_code.
 //   openingStock: LATE_OPENING_STOCK (always) once the branch has a SALE, RECEIPT or TRANSFER_IN
 //     movement (once per transaction for an import); 422 batch_cost_differs into a batch held at
 //     another cost (never averaged).
