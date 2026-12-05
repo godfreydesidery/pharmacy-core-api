@@ -28,11 +28,14 @@ public class JdbcAuditLog implements AuditLog {
   private final AuditWriter writer;
   // Looked up on use: the modules that name records depend on this log themselves.
   private final ObjectProvider<AuditLabels> labels;
+  private final ObjectProvider<AuditMasks> masks;
 
-  public JdbcAuditLog(JdbcTemplate jdbc, ObjectProvider<AuditLabels> labels) {
+  public JdbcAuditLog(
+      JdbcTemplate jdbc, ObjectProvider<AuditLabels> labels, ObjectProvider<AuditMasks> masks) {
     this.jdbc = jdbc;
     this.writer = new AuditWriter(jdbc);
     this.labels = labels;
+    this.masks = masks;
   }
 
   @Override
@@ -117,7 +120,7 @@ public class JdbcAuditLog implements AuditLog {
       List<AuditEntryView> rows =
           jdbc.query(
               filtered + " order by uid desc limit ? offset ?", this::row, arguments.toArray());
-      return Page.numbered(labelled(rows), total == null ? 0 : total);
+      return Page.numbered(shown(rows), total == null ? 0 : total);
     }
     UUID after = query.afterUid();
     if (after != null) {
@@ -127,7 +130,7 @@ public class JdbcAuditLog implements AuditLog {
     sql.append(" order by uid desc limit ?");
     arguments.add(query.limit() + 1);
     List<AuditEntryView> rows = jdbc.query(sql.toString(), this::row, arguments.toArray());
-    return Page.keyset(labelled(rows), query, AuditEntryView::uid);
+    return Page.keyset(shown(rows), query, AuditEntryView::uid);
   }
 
   @Override
@@ -174,7 +177,7 @@ public class JdbcAuditLog implements AuditLog {
       java.util.Collection<String> actions,
       java.util.Collection<String> entityTypes,
       int limit) {
-    return labelled(
+    return shown(
         jdbc.query(
             "select uid, at, actor, action, entity_type, entity_uid, tenant_uid, branch_uid,"
                 + " before::text as before_json, after::text as after_json, correlation_id, label,"
@@ -188,6 +191,25 @@ public class JdbcAuditLog implements AuditLog {
             "{" + String.join(",", actions) + "}",
             "{" + String.join(",", entityTypes) + "}",
             Math.max(1, limit)));
+  }
+
+  /**
+   * The entries as people see them: labelled, then masked by the module owning the record ({@link
+   * AuditMasks}; a voucher's code in the list and the owners' digest, QA-SALES-5).
+   */
+  private List<AuditEntryView> shown(List<AuditEntryView> rows) {
+    List<AuditEntryView> labelled = labelled(rows);
+    Map<String, AuditMasks> byType = new HashMap<>();
+    masks.forEach(mask -> mask.entityTypes().forEach(type -> byType.put(type, mask)));
+    if (byType.isEmpty()) {
+      return labelled;
+    }
+    List<AuditEntryView> result = new ArrayList<>(labelled.size());
+    for (AuditEntryView row : labelled) {
+      AuditMasks mask = row.entityType() == null ? null : byType.get(row.entityType());
+      result.add(mask == null ? row : mask.masked(row));
+    }
+    return result;
   }
 
   /** Fills in the label of entries written without one, from the module owning the record. */

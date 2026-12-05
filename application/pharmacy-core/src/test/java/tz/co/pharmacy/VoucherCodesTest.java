@@ -1,11 +1,18 @@
 package tz.co.pharmacy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static tz.co.pharmacy.support.Api.eventually;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,9 +24,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantService;
+import tz.co.pharmacy.modules.tenancy.ports.inbound.TenantView;
+import tz.co.pharmacy.platform.kernel.ExecutionContext;
+import tz.co.pharmacy.platform.persistence.TenantContext;
 import tz.co.pharmacy.support.Api;
 import tz.co.pharmacy.support.Api.Response;
 import tz.co.pharmacy.support.IntegrationTest;
@@ -27,8 +41,9 @@ import tz.co.pharmacy.support.Staff;
 
 /**
  * A voucher's code spends it, so only the answer that issues it carries it in full (QA-SALES-5,
- * api#114) and the tenant export carries it nowhere (QA-PRIV-3, api#115). The customer still pays
- * with it at any till by typing it.
+ * api#114): not the voucher list, a sale or return paid with it, the audit trail and the owners'
+ * digest, or the ledger health check. The tenant export carries it nowhere (QA-PRIV-3, api#115).
+ * The customer still pays with it at any till by typing it, and a refund still goes back onto it.
  */
 class VoucherCodesTest extends IntegrationTest {
 
@@ -40,6 +55,17 @@ class VoucherCodesTest extends IntegrationTest {
 
   @Autowired DataSource dataSource;
   @Autowired PlatformTransactionManager transactions;
+  @Autowired ApplicationContext context;
+  @Autowired TenantService tenantService;
+
+  @Value("${spring.datasource.url}")
+  String url;
+
+  @Value("${pharmacy.database.owner-username}")
+  String owner;
+
+  @Value("${pharmacy.database.owner-password}")
+  String ownerPassword;
 
   private Api anonymous;
   private Api admin;
@@ -244,6 +270,143 @@ class VoucherCodesTest extends IntegrationTest {
     assertThat(zip.get("audit/entries.csv")).contains(MASKED);
   }
 
+  @Test
+  @DisplayName(
+      "QA-SALES-5: a sale and its return show a voucher's code masked; the refund still lands")
+  void saleAndReturnMaskTheCode() {
+    manager
+        .post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":3000}".formatted(CODE))
+        .expect(201);
+    Response sold =
+        sell(cashier, 1, "{\"method\":\"VOUCHER\",\"amount\":1000,\"reference\":\"%s\"}", CODE)
+            .expect(201);
+    assertThat(sold.string("$.data.payments[0].reference")).isEqualTo(MASKED);
+    assertThat(sold.body()).doesNotContain(CODE);
+    String sale = sold.string("$.data.uid");
+    for (Api viewer : List.of(cashier, otherCashier, manager)) {
+      Response shown = viewer.get("/api/v1/sales/" + sale);
+      if (shown.status() == 200) {
+        assertThat(shown.string("$.data.payments[0].reference")).isEqualTo(MASKED);
+      }
+      assertThat(shown.body()).doesNotContain(CODE);
+    }
+
+    Response returned =
+        manager
+            .post(
+                "/api/v1/sales/" + sale + "/returns",
+                """
+                {"reason":"Changed mind","lines":[{"saleLineUid":"%s","quantity":1}]}
+                """
+                    .formatted(sold.string("$.data.lines[0].uid")))
+            .expect(201);
+    List<String> references =
+        returned.json().read("$.data.refunds[?(@.method == 'VOUCHER')].reference");
+    assertThat(references).containsExactly(MASKED);
+    assertThat(returned.body()).doesNotContain(CODE);
+    // The stored reference still names the voucher: the refund went back onto it.
+    Response list = manager.get("/api/v1/vouchers").expect(200);
+    Object balance = list.json().read("$.data.items[0].balance");
+    assertThat(Double.parseDouble(String.valueOf(balance))).isEqualTo(3000.0);
+  }
+
+  @Test
+  @DisplayName("QA-SALES-5: the audit trail and the owners' digest show a voucher's code masked")
+  void auditAndDigestMaskTheCode() throws Exception {
+    manager
+        .post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":10000}".formatted(CODE))
+        .expect(201);
+    Response sold =
+        sell(cashier, 1, "{\"method\":\"VOUCHER\",\"amount\":1000,\"reference\":\"%s\"}", CODE)
+            .expect(201);
+    manager
+        .post(
+            "/api/v1/sales/" + sold.string("$.data.uid") + "/returns",
+            """
+            {"reason":"Changed mind","lines":[{"saleLineUid":"%s","quantity":1}]}
+            """
+                .formatted(sold.string("$.data.lines[0].uid")))
+        .expect(201);
+
+    // Issued, spent and credited back: every entry labelled and valued with the masked code.
+    Response vouchers = admin.get("/api/v1/audit?entityType=Voucher&limit=50").expect(200);
+    List<String> labels = vouchers.json().read("$.data.items[*].label");
+    assertThat(labels).hasSizeGreaterThanOrEqualTo(3).containsOnly(MASKED);
+    List<String> codes = vouchers.json().read("$.data.items[?(@.after.code)].after.code");
+    assertThat(codes).containsExactly(MASKED);
+    assertThat(vouchers.body()).doesNotContainIgnoringCase(CODE);
+    Response refunds = admin.get("/api/v1/audit?entityType=SaleReturnRefund").expect(200);
+    List<String> refundReferences =
+        refunds.json().read("$.data.items[?(@.after.method == 'VOUCHER')].after.reference");
+    assertThat(refundReferences).containsExactly(MASKED);
+    assertThat(refunds.body()).doesNotContainIgnoringCase(CODE);
+    assertThat(admin.get("/api/v1/audit?limit=100").expect(200).body())
+        .doesNotContainIgnoringCase(CODE);
+    // The stored trail stays complete: it is masked as it is read.
+    Long stored =
+        new TransactionTemplate(transactions)
+            .execute(
+                status ->
+                    scoped()
+                        .queryForObject(
+                            "select count(*) from audit.entries where entity_type = 'Voucher'"
+                                + " and after->>'code' = '"
+                                + CODE
+                                + "'",
+                            Long.class));
+    assertThat(stored).isEqualTo(1L);
+
+    assertThat(digest(LocalDate.now(ZoneId.of("Africa/Dar_es_Salaam")))).isTrue();
+    eventually(
+        () -> admin.get("/api/v1/notifications?limit=20").body().contains("sensitive actions"));
+    String inbox = admin.get("/api/v1/notifications?limit=20").expect(200).body();
+    // The in-app notice counts; the email lists each action.
+    assertThat(inbox).contains("Vouchers issued: 1").doesNotContainIgnoringCase(CODE);
+    List<String> emails =
+        admin
+            .get("/api/v1/notification-deliveries?channel=EMAIL&limit=20")
+            .expect(200)
+            .json()
+            .read("$.data.items[?(@.templateKey == 'tenant.sensitive_digest')].uid");
+    assertThat(emails).hasSize(1);
+    assertThat(
+            admin
+                .get("/api/v1/notification-deliveries/" + emails.getFirst())
+                .expect(200)
+                .string("$.data.body"))
+        .contains("Voucher " + MASKED)
+        .doesNotContainIgnoringCase(CODE);
+  }
+
+  @Test
+  @DisplayName("QA-SALES-5: the ledger health check names an unposted voucher by its masked code")
+  void ledgerHealthMasksTheCode() throws Exception {
+    String uid =
+        manager
+            .post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":10000}".formatted(CODE))
+            .expect(201)
+            .string("$.data.uid");
+    // Posted after commit; then an hour old, and its journal entry lost.
+    eventually(
+        () ->
+            ownerCount(
+                    "select count(*) from finance.journal_entries where source_uid = ?::uuid", uid)
+                > 0);
+    owner(
+        "update sales.vouchers set created_at = now() - interval '1 hour' where uid = ?::uuid",
+        uid);
+    owner(
+        "delete from finance.journal_lines where entry_id in (select id from finance.journal_entries"
+            + " where source_uid = ?::uuid)",
+        uid);
+    owner("delete from finance.journal_entries where source_uid = ?::uuid", uid);
+
+    Response report = admin.get("/api/v1/finance/reconciliation").expect(200);
+    List<String> numbers = report.json().read("$.data[?(@.sourceType == 'VOUCHER')].number");
+    assertThat(numbers).containsExactly(MASKED);
+    assertThat(report.body()).doesNotContainIgnoringCase(CODE);
+  }
+
   // ------------------------------------------------------------------ helpers
 
   private Api member(String name, String role, String password, String branch) {
@@ -268,6 +431,77 @@ class VoucherCodesTest extends IntegrationTest {
                 .formatted(action, amount, reference, adminEmail, ADMIN_PASSWORD))
         .expect(201)
         .string("$.data.token");
+  }
+
+  /** Sends today's digest of the pharmacy, as the scheduled job does at its hour. */
+  private boolean digest(LocalDate day) {
+    Object bean = AopTestUtils.getUltimateTargetObject(context.getBean("sensitiveActionsDigest"));
+    UUID uid = UUID.fromString(tenant);
+    TenantView view =
+        ExecutionContext.callAs(
+            ExecutionContext.Frame.service("test", null, null),
+            () -> tenantService.find(uid).orElseThrow());
+    return ExecutionContext.callAs(
+        ExecutionContext.Frame.service("test", null, uid),
+        () ->
+            TenantContext.callAs(
+                uid,
+                () -> {
+                  try {
+                    Method send =
+                        bean.getClass()
+                            .getDeclaredMethod("send", TenantView.class, LocalDate.class);
+                    send.setAccessible(true);
+                    return (Boolean) send.invoke(bean, view, day);
+                  } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                  }
+                }));
+  }
+
+  /** A statement as the database owner in the pharmacy's scope (past the append-only triggers). */
+  private void owner(String statement, Object... args) throws Exception {
+    try (Connection c = ownerConnection();
+        PreparedStatement s = c.prepareStatement(statement)) {
+      for (int i = 0; i < args.length; i++) {
+        s.setObject(i + 1, args[i]);
+      }
+      s.execute();
+      c.commit();
+    }
+  }
+
+  private long ownerCount(String query, Object... args) {
+    try (Connection c = ownerConnection();
+        PreparedStatement s = c.prepareStatement(query)) {
+      for (int i = 0; i < args.length; i++) {
+        s.setObject(i + 1, args[i]);
+      }
+      try (ResultSet rs = s.executeQuery()) {
+        rs.next();
+        long count = rs.getLong(1);
+        c.commit();
+        return count;
+      }
+    } catch (java.sql.SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private Connection ownerConnection() throws java.sql.SQLException {
+    Connection c = DriverManager.getConnection(url, owner, ownerPassword);
+    c.setAutoCommit(false);
+    try (PreparedStatement scope =
+        c.prepareStatement(
+            "select set_config('pharmacy.tenant_uid', ?, true),"
+                + " set_config('pharmacy.erasing_tenant', ?, true)")) {
+      scope.setString(1, tenant);
+      scope.setString(2, tenant);
+      try (ResultSet ignored = scope.executeQuery()) {
+        // scoped
+      }
+    }
+    return c;
   }
 
   private JdbcTemplate scoped() {
