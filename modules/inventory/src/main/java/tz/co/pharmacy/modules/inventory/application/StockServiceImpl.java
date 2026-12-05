@@ -316,6 +316,8 @@ class StockServiceImpl implements StockService, ProductSnapshots {
     // FRD-5 and QA-STOCK-1: every adjustment says why, and a manager approves a controlled medicine
     // always and other stock above the pharmacy's limit, at the batch's cost, whichever way it
     // moves: stock added unapproved inflates the register and the books as much as stock lost. A
+    // batch whose cost cannot value it (0, a bonus line) is judged on the product's reference cost
+    // (QA-STOCK-2, StockControls#approvalUnitValue); the books still post the batch's cost. A
     // destruction, stock-take or transfer shortfall is approved once for its total and adjusts its
     // lines covered.
     String note =
@@ -347,7 +349,7 @@ class StockServiceImpl implements StockService, ProductSnapshots {
     if (!controls.isCovered()) {
       controls.approveWriteOff(
           controls.controlled(productUid),
-          batch.getUnitCost().multiply(BigDecimal.valueOf(Math.abs(change))),
+          controls.approvalValue(batch, change),
           product.getName()
               + " batch "
               + batch.getBatchNumber()
@@ -556,9 +558,7 @@ class StockServiceImpl implements StockService, ProductSnapshots {
       int shortUnits = line.getQuantity() - arrived;
       if (shortUnits > 0) {
         anyShort = true;
-        shortValue =
-            shortValue.add(
-                batch(line.getBatchUid()).getUnitCost().multiply(BigDecimal.valueOf(shortUnits)));
+        shortValue = shortValue.add(controls.approvalValue(batch(line.getBatchUid()), shortUnits));
         controlledShort |= controls.controlled(line.getProductUid());
       }
     }

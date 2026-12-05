@@ -36,4 +36,15 @@ public interface MovementRepository
           + " tz.co.pharmacy.modules.inventory.ports.inbound.MovementType.RECEIPT,"
           + " tz.co.pharmacy.modules.inventory.ports.inbound.MovementType.TRANSFER_IN)")
   boolean tradedAt(java.util.UUID branchUid);
+
+  /**
+   * The unit costs the product's goods receipts left their batches at, latest first, above zero
+   * (QA-STOCK-2: what a write-off of a batch at no cost is valued at for its approval).
+   */
+  @Query(
+      "select m.unitCost from Movement m where m.productUid = :productUid"
+          + " and m.type = tz.co.pharmacy.modules.inventory.ports.inbound.MovementType.RECEIPT"
+          + " and m.unitCost > 0 order by m.id desc")
+  List<java.math.BigDecimal> receiptCosts(
+      java.util.UUID productUid, org.springframework.data.domain.Pageable page);
 }

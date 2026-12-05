@@ -52,6 +52,16 @@ public interface StockLevelRepository extends JpaRepository<StockLevel, Long> {
   @Query("select distinct s.branchUid from StockLevel s where s.batch = :batch and s.quantity > 0")
   List<UUID> branchesHolding(Batch batch);
 
+  /**
+   * Rows of [value, units] of the product's stock held at a cost above zero, at every branch
+   * (QA-STOCK-2: its average cost).
+   */
+  @Query(
+      "select coalesce(sum(s.quantity * b.unitCost), 0), coalesce(sum(s.quantity), 0)"
+          + " from StockLevel s join s.batch b where b.productUid = :productUid"
+          + " and s.quantity > 0 and b.unitCost > 0")
+  List<Object[]> heldAtCost(UUID productUid);
+
   /** The batch's quantity at every branch of the tenant. */
   @Query("select coalesce(sum(s.quantity), 0) from StockLevel s where s.batch = :batch")
   long quantityOfBatch(Batch batch);
