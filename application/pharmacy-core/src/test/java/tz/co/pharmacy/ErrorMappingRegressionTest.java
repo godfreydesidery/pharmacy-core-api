@@ -153,10 +153,10 @@ class ErrorMappingRegressionTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("QA-API-3: a voucher of 0.001 TZS is 422 invalid_amount, not 409")
+  @DisplayName("QA-API-3: a voucher of 0.001 TZS is 422 invalid_amount_precision, not 409")
   void voucherOfATenthOfACentIs422() {
     Response tiny = hq.post("/api/v1/vouchers", "{\"value\":0.001,\"paidBy\":\"CASH\"}");
-    assertThat(tiny.expect(422).string("$.reason")).isEqualTo("invalid_amount");
+    assertThat(tiny.expect(422).string("$.reason")).isEqualTo("invalid_amount_precision");
     assertThat(tiny.string("$.field")).isEqualTo("value");
 
     hq.post("/api/v1/vouchers", "{\"value\":10.005,\"paidBy\":\"CASH\"}").expect(422);

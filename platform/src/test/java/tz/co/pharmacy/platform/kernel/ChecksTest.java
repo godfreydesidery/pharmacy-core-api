@@ -33,13 +33,14 @@ class ChecksTest {
   }
 
   @Test
-  @DisplayName("an amount with more decimals than the base currency allows is invalid_amount")
+  @DisplayName(
+      "an amount with more decimals than the base currency allows is invalid_amount_precision")
   void moreDecimalsThanTheCurrencyIsRefused() {
     assertThatThrownBy(() -> Amounts.requireMinorUnits(new BigDecimal("0.001"), "value"))
         .isInstanceOfSatisfying(
             Refusal.class,
             refusal -> {
-              assertThat(refusal.reason()).isEqualTo("invalid_amount");
+              assertThat(refusal.reason()).isEqualTo("invalid_amount_precision");
               assertThat(refusal.field()).isEqualTo("value");
               assertThat(refusal.kind()).isEqualTo(RefusalKind.INVALID);
             });

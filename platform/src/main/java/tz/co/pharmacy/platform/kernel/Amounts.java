@@ -115,16 +115,16 @@ public final class Amounts {
   }
 
   /**
-   * 422 invalid_amount when {@code value} has more decimals than the pharmacy's base currency
-   * allows, such as 0.001 in TZS or 0.5 in UGX (QA-API-3): rounding it would change what the client
-   * asked for, or make it zero. Trailing zeros do not count (1.500 is 1.5). Returns the value as
-   * given; null stays null.
+   * 422 invalid_amount_precision when {@code value} has more decimals than the pharmacy's base
+   * currency allows, such as 0.001 in TZS or 0.5 in UGX (QA-API-3): rounding it would change what
+   * the client asked for, or make it zero. Trailing zeros do not count (1.500 is 1.5). Returns the
+   * value as given; null stays null.
    */
   public static BigDecimal requireMinorUnits(BigDecimal value, String field) {
     int scale = scale();
     if (value != null && value.stripTrailingZeros().scale() > scale) {
       throw Refusal.invalid(
-              "invalid_amount",
+              "invalid_amount_precision",
               field + " has more decimals than the currency allows: at most " + scale + ".",
               field)
           .with("decimals", scale);
