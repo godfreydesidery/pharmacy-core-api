@@ -11,7 +11,8 @@ import tz.co.pharmacy.platform.kernel.EventMetadata;
  * what came in. {@code roundingValue} is how far the stock's value moved beyond what came in
  * because the cost is kept to the cent (a few cents either way, in the base currency, also for a
  * new batch whose cost had more decimals); the books post it so the ledger's inventory keeps
- * matching the stock at cost. {@code movementUid} is the movement that brought the stock in.
+ * matching the stock at cost. It is always zero for a break bulk, repack or compound, whose output
+ * is costed exactly (QA-STOCK-3). {@code movementUid} is the movement that brought the stock in.
  */
 public record BatchCostAveraged(
     EventMetadata metadata,

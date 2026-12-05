@@ -412,6 +412,113 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
     booksMatch("a stock-take");
   }
 
+  @Test
+  @DisplayName(
+      "QA-STOCK-3: a break bulk moves the pack's value into its units exactly, posts no gain or"
+          + " loss, and refuses units worth less than a cent")
+  void breakBulkMovesValueExactly() {
+    LocalDate expiry = LocalDate.now().plusMonths(12);
+    String pack = product("Amoxicillin pack", 3_000, 1_500);
+    String units = product("Amoxicillin unit", 1, 0);
+    String strips = product("Amoxicillin strip", 400, 0);
+    String pen = product("Insulin pen", 60_000, 40_000);
+    String insulin = product("Insulin unit", 1, 0);
+    receive(pack, "AMX-P", expiry, 4, "1500", null);
+    receive(pen, "PEN-1", expiry, 1, "40000", null);
+    booksMatch("the receipts");
+    BigDecimal stockBefore = stockAtCost();
+    int adjustmentsBefore = journalEntries("STOCK_ADJUSTMENT");
+
+    // The issue's examples at half a cent a unit: one pen into 8,000,000 units (40,000 booked
+    // before) and one pack into 300,000 (1,500 booked before) are refused; nothing moves.
+    packLink(pen, insulin, 8_000_000);
+    Response penRefused = breakBulk(pen, 1, insulin, 8_000_000, null).expect(422);
+    assertThat(penRefused.string("$.reason")).isEqualTo("output_cost_below_minor_unit");
+    packLink(pack, units, 300_000);
+    assertThat(breakBulk(pack, 1, units, 300_000, null).expect(422).string("$.reason"))
+        .isEqualTo("output_cost_below_minor_unit");
+    assertThat(onHand(pen)).isEqualTo(1);
+    assertThat(onHand(insulin)).isZero();
+    assertThat(onHand(pack)).isEqualTo(4);
+    assertThat(stockAtCost()).isEqualByComparingTo(stockBefore);
+
+    // 1,500 into 100,000 units, 0.015 each (500 booked before): half at 0.01 and half at 0.02,
+    // worth exactly the 1,500 the pack is no longer worth.
+    packLink(pack, units, 100_000);
+    breakBulk(pack, 1, units, 100_000, null).expect(201);
+    assertThat(onHand(units)).isEqualTo(100_000);
+    assertThat(valueHeld(units)).isEqualByComparingTo("1500.00");
+    assertThat(valueHeld(pack)).isEqualByComparingTo("4500.00");
+
+    // 1,500 into 7 strips (0.03 booked before): 4 at 214.29 and 3 at 214.28, exactly 1,500.
+    packLink(pack, strips, 7);
+    Response seven = breakBulk(pack, 1, strips, 7, null).expect(201);
+    assertThat(seven.read("$.data.outputQuantity", Integer.class)).isEqualTo(7);
+    assertThat(onHand(strips)).isEqualTo(7);
+    assertThat(valueHeld(strips)).isEqualByComparingTo("1500.00");
+    String main = seven.string("$.data.outputBatchNumber");
+    assertThat(batchCost(strips, main)).isEqualTo(214.29);
+    assertThat(batchCost(strips, main + "-R")).isEqualTo(214.28);
+    assertThat(stockAtCost()).isEqualByComparingTo(stockBefore);
+
+    // Seven more into the batch of four at 214.29 would average between cents: refused, so the
+    // output never re-costs held stock by rounding.
+    Response uneven = breakBulk(pack, 1, strips, 7, main).expect(422);
+    assertThat(uneven.string("$.reason")).isEqualTo("output_cost_not_exact");
+    assertThat(onHand(pack)).isEqualTo(2);
+
+    // A later receipt posts; by then any rounding the break bulks posted would show. None did: the
+    // ledger's inventory still equals the stock at cost, and no gain or loss line was posted.
+    receive(pack, "AMX-Q", expiry, 1, "1500", null);
+    booksMatch("break bulks and a receipt");
+    assertThat(stockAtCost()).isEqualByComparingTo(stockBefore.add(new BigDecimal("1500")));
+    assertThat(journalEntries("STOCK_ADJUSTMENT")).isEqualTo(adjustmentsBefore);
+  }
+
+  private void packLink(String pack, String unit, int unitsPerPack) {
+    admin
+        .put(
+            "/api/v1/pack-links",
+            "{\"packProductUid\":\"%s\",\"unitProductUid\":\"%s\",\"unitsPerPack\":%d}"
+                .formatted(pack, unit, unitsPerPack))
+        .expect(200);
+  }
+
+  private Response breakBulk(String pack, int packs, String unit, int made, String batchNumber) {
+    return hq.post(
+        "/api/v1/stock/transformations",
+        """
+        {"type":"BREAK_BULK","inputs":[{"productUid":"%s","quantity":%d}],
+         "output":{"productUid":"%s","quantity":%d,"batchNumber":%s}}
+        """
+            .formatted(
+                pack, packs, unit, made, batchNumber == null ? "null" : "\"" + batchNumber + "\""));
+  }
+
+  /** The product's stock at this branch, each batch at its unit cost. */
+  private BigDecimal valueHeld(String product) {
+    List<java.util.Map<String, Object>> rows =
+        hq.get("/api/v1/stock/" + product + "/batches").expect(200).json().read("$.data[*]");
+    BigDecimal value = BigDecimal.ZERO;
+    for (java.util.Map<String, Object> row : rows) {
+      value =
+          value.add(
+              new BigDecimal(row.get("unitCost").toString())
+                  .multiply(new BigDecimal(row.get("quantity").toString())));
+    }
+    return value;
+  }
+
+  private int journalEntries(String sourceType) {
+    List<Object> entries =
+        admin
+            .get("/api/v1/journal?limit=100")
+            .expect(200)
+            .json()
+            .read("$.data.items[?(@.sourceType == '" + sourceType + "')]");
+    return entries.size();
+  }
+
   /** sum(stock levels × batch unit cost) + value in transit == ledger 1200, once posted. */
   private void booksMatch(String step) {
     try {

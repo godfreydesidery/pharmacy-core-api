@@ -52,9 +52,10 @@ public class Batch extends TenantEntity {
   }
 
   /**
-   * As {@link #receive}, for units that came in worth {@code value} together (the cost of the
-   * inputs of a break bulk or repack, the cost a return was booked at). With nothing held the batch
-   * takes the value shared over the units.
+   * As {@link #receive}, for units that came in worth {@code value} together (a foreign receipt's
+   * line in base). With nothing held the batch takes the value shared over the units. A break bulk,
+   * repack or compound never comes here: its output is costed exactly ({@link CostShare}, {@link
+   * #costAt}).
    */
   public BigDecimal receiveValue(long onHand, int quantity, BigDecimal value) {
     long held = Math.max(onHand, 0);
@@ -64,6 +65,14 @@ public class Batch extends TenantEntity {
         Amounts.money(heldValue.add(value).divide(units, 10, RoundingMode.HALF_UP));
     unitCost = averaged;
     return Amounts.money(averaged.multiply(units).subtract(heldValue).subtract(value));
+  }
+
+  /**
+   * QA-STOCK-3: the batch costs exactly {@code unitCost}, a cost {@link CostShare} worked out so
+   * that the units it holds are worth what came in, not a cent more or less. Not rounded again.
+   */
+  public void costAt(BigDecimal unitCost) {
+    this.unitCost = unitCost;
   }
 
   /** Recalled: kept on hand but never sold, transferred or transformed until released. */
