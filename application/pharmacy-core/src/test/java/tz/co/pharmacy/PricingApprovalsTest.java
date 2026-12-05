@@ -18,7 +18,9 @@ import tz.co.pharmacy.support.Staff;
  * Prices below Normal Sale wherever they are set (QA round 2 of 5 Dec 2026): a plan's price or
  * rule, an import, a bulk update and a branch price more than the pharmacy's maximum discount below
  * Normal need a manager, as a deep promotion does (QA-PRICE-1, api#122); a promotion for one branch
- * needs a branch the caller may work in, as a branch price does (QA-PRICE-2, api#123).
+ * needs a branch the caller may work in, as a branch price does (QA-PRICE-2, api#123). Round 3: a
+ * Normal price raised (product form, pricing grid, bulk update, product import) so far that a plan
+ * or branch price already set ends up that deep needs the same approval (QA-PRICE-3, api#127).
  */
 class PricingApprovalsTest extends IntegrationTest {
 
@@ -388,6 +390,208 @@ class PricingApprovalsTest extends IntegrationTest {
         .expect(201);
   }
 
+  // ------------------------------------------------------------------ QA-PRICE-3 Normal raised
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-3: Normal lowered to 1, a plan price of 1 and a branch price of 2, then Normal"
+          + " raised back to 60,000: a manager must approve the raise (product form and pricing"
+          + " grid); an approval for another price is refused; with the right one it saves")
+  void normalRaisedAboveDeepPrices() {
+    Api tenantWide = manager.in(tenantUid, null);
+    String sku = admin.get("/api/v1/products/" + insulin).expect(200).string("$.data.sku");
+    // 1. Lowering the Normal price alone needs no approval.
+    editNormal(tenantWide, 1, null).expect(200);
+    // 2. Neither price is below Normal now, so neither asks.
+    manager
+        .post(
+            "/api/v1/price-lists",
+            """
+            {"name":"SEED R4 two-step","active":true,"customerUid":"%s","validFrom":"%s",
+             "items":[{"productUid":"%s","price":1,"minQuantity":1}]}
+            """
+                .formatted(friend, today(), insulin))
+        .expect(201);
+    manager
+        .put(
+            "/api/v1/branch-prices",
+            "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":2}".formatted(insulin, kariakoo))
+        .expect(200);
+
+    // 3. Raised back: the plan price of 1 is 99.998% below 60,000 (rounded up: 100).
+    String reference = "Insulin pen (" + sku + "): Normal Sale 60000.00";
+    Response refused = editNormal(tenantWide, 60_000, null);
+    assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
+    assertThat(refused.string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(money(refused, "$.amount")).isEqualTo(100.0);
+    assertThat(refused.string("$.reference")).isEqualTo(reference);
+    // The pricing grid's Normal cell asks the same.
+    Response cell =
+        tenantWide.put("/api/v1/pricing-plans/normal/prices/" + insulin, "{\"price\":60000}");
+    assertThat(cell.expect(403).string("$.reason")).isEqualTo("approval_required");
+    assertThat(money(cell, "$.amount")).isEqualTo(100.0);
+    assertThat(cell.string("$.reference")).isEqualTo(reference);
+    assertThat(
+            admin
+                .get("/api/v1/products/" + insulin)
+                .expect(200)
+                .read("$.data.sellingPrice", Double.class))
+        .isEqualTo(1.0);
+
+    // An approval for another Normal price does not cover this one.
+    String other =
+        approveFor(
+            tenantWide, "DEEP_PROMOTION", 100, "Insulin pen (" + sku + "): Normal Sale 50000.00");
+    assertThat(editNormal(tenantWide, 60_000, other).expect(403).string("$.reason"))
+        .isEqualTo("approval_invalid");
+
+    editNormal(tenantWide, 60_000, approveFor(tenantWide, refused)).expect(200);
+    // The till sells at the prices the manager has now approved.
+    Response quoted = quote(cashier);
+    assertThat(quoted.read("$.data[0].unitPrice", Double.class)).isEqualTo(2.0);
+    assertThat(quoted.string("$.data[0].source")).isEqualTo("BRANCH");
+  }
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-3: a Normal change that leaves the plan and branch prices within the maximum, or"
+          + " lowers Normal, needs no approval; past the maximum it does")
+  void normalWithinMaximum() {
+    Api tenantWide = manager.in(tenantUid, null);
+    // 55,000 at Kariakoo (8.33% below 60,000) and 54,500 in a plan (9.17%): within 10%.
+    manager
+        .put(
+            "/api/v1/branch-prices",
+            "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":55000}"
+                .formatted(insulin, kariakoo))
+        .expect(200);
+    String plan =
+        manager
+            .post(
+                "/api/v1/price-lists",
+                """
+                {"name":"Clinics","customerType":"WHOLESALE",
+                 "items":[{"productUid":"%s","minQuantity":1,"price":54500}]}
+                """
+                    .formatted(insulin))
+            .expect(201)
+            .string("$.data.uid");
+    // 60,500: the plan price is 9.92% below. No approval; nor for lowering it, or a name change.
+    editNormal(tenantWide, 60_500, null).expect(200);
+    editNormal(tenantWide, 58_000, null).expect(200);
+    editNormal(tenantWide, 58_000, null).expect(200);
+    // 61,000: the plan price is 10.66% below it.
+    Response refused = editNormal(tenantWide, 61_000, null);
+    assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
+    assertThat(money(refused, "$.amount")).isEqualTo(10.66);
+    // A switched-off plan prices nothing: off, the raise needs none.
+    manager
+        .put(
+            "/api/v1/price-lists/" + plan,
+            "{\"name\":\"Clinics\",\"customerType\":\"WHOLESALE\",\"active\":false}")
+        .expect(200);
+    editNormal(tenantWide, 61_000, null).expect(200);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-3: a bulk update of Normal prices that leaves plan or branch prices deep needs one"
+          + " approval for the update, at the deepest, naming the deepest medicine and how many"
+          + " more; a preview needs none")
+  void bulkNormalRaise() {
+    String syringe = product("Syringe", 1_000, 400);
+    String insulinSku = admin.get("/api/v1/products/" + insulin).expect(200).string("$.data.sku");
+    // Within 10% of today's Normal prices.
+    manager
+        .post(
+            "/api/v1/price-lists",
+            """
+            {"name":"Clinics","customerType":"WHOLESALE",
+             "items":[{"productUid":"%s","minQuantity":10,"price":54000}]}
+            """
+                .formatted(insulin))
+        .expect(201);
+    manager
+        .put(
+            "/api/v1/branch-prices",
+            "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":950}".formatted(syringe, arusha))
+        .expect(200);
+    String body = "{\"percent\":50,\"roundTo\":0,\"rounding\":\"NEAREST\"}";
+    manager.post("/api/v1/pricing-plans/normal/bulk/preview", body).expect(200);
+    // +50%: the insulin's quantity price is 40% below 90,000, the syringe's 36.67% below 1,500.
+    Response refused = manager.post("/api/v1/pricing-plans/normal/bulk", body);
+    assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
+    assertThat(refused.string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(money(refused, "$.amount")).isEqualTo(40.0);
+    assertThat(refused.string("$.reference"))
+        .isEqualTo("Insulin pen (" + insulinSku + "): Normal Sale 90000.00 and 1 more");
+    assertThat(
+            admin
+                .get("/api/v1/products/" + insulin)
+                .expect(200)
+                .read("$.data.sellingPrice", Double.class))
+        .isEqualTo(60_000.0);
+    manager
+        .post("/api/v1/pricing-plans/normal/bulk", body, "X-Approval", approveFor(manager, refused))
+        .expect(200);
+    assertThat(
+            admin
+                .get("/api/v1/products/" + syringe)
+                .expect(200)
+                .read("$.data.sellingPrice", Double.class))
+        .isEqualTo(1_500.0);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-3: a product import that raises Normal above a deep plan price needs one approval"
+          + " for the file; the report names what to approve")
+  void importNormalRaise() {
+    Api tenantWide = manager.in(tenantUid, null);
+    String sku = admin.get("/api/v1/products/" + insulin).expect(200).string("$.data.sku");
+    editNormal(tenantWide, 1, null).expect(200);
+    manager
+        .post(
+            "/api/v1/price-lists",
+            """
+            {"name":"Rafiki","customerUid":"%s","validFrom":"%s",
+             "items":[{"productUid":"%s","minQuantity":1,"price":1}]}
+            """
+                .formatted(friend, today(), insulin))
+        .expect(201);
+    byte[] file =
+        ("Code,Name,Cost,Price\n" + sku + ",Insulin pen,30000,60000\n")
+            .getBytes(StandardCharsets.UTF_8);
+    String reference = "Insulin pen (" + sku + "): Normal Sale 60000.00";
+
+    Response check = tenantWide.upload("/api/v1/products/import/check", "products.csv", file);
+    assertThat(check.expect(200).json().<List<String>>read("$.data.problems[*].reason"))
+        .containsExactly("approval_required");
+    Response refused = tenantWide.upload("/api/v1/products/import", "products.csv", file);
+    assertThat(refused.expect(200).read("$.data.saved", Boolean.class)).isFalse();
+    assertThat(refused.string("$.data.problems[0].reason")).isEqualTo("approval_required");
+    assertThat(refused.string("$.data.problems[0].action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(money(refused, "$.data.problems[0].amount")).isEqualTo(100.0);
+    assertThat(refused.string("$.data.problems[0].reference")).isEqualTo(reference);
+    assertThat(
+            admin
+                .get("/api/v1/products/" + insulin)
+                .expect(200)
+                .read("$.data.sellingPrice", Double.class))
+        .isEqualTo(1.0);
+
+    String token = approveFor(tenantWide, "DEEP_PROMOTION", 100, reference);
+    Response saved =
+        tenantWide.upload("/api/v1/products/import", "products.csv", file, "X-Approval", token);
+    assertThat(saved.expect(200).read("$.data.saved", Boolean.class)).isTrue();
+    assertThat(
+            admin
+                .get("/api/v1/products/" + insulin)
+                .expect(200)
+                .read("$.data.sellingPrice", Double.class))
+        .isEqualTo(60_000.0);
+  }
+
   // ------------------------------------------------------------------ helpers
 
   /** A managed login with {@code role}, at one branch when {@code branch} is given. */
@@ -430,6 +634,26 @@ class PricingApprovalsTest extends IntegrationTest {
                 .formatted(name, name, price, cost))
         .expect(201)
         .string("$.data.uid");
+  }
+
+  /** The product form saved with the insulin's Normal price at {@code price}, as read. */
+  private Response editNormal(Api at, int price, String approval) {
+    Response current = admin.get("/api/v1/products/" + insulin).expect(200);
+    String body =
+        """
+        {"name":"%s","genericName":"%s","sku":"%s","dosageForm":"INJECTION","schedule":"OTC",
+         "sellingPrice":%d,"costPrice":%s,"taxRatePercent":0,"active":true,"version":%d}
+        """
+            .formatted(
+                current.string("$.data.name"),
+                current.string("$.data.genericName"),
+                current.string("$.data.sku"),
+                price,
+                current.read("$.data.costPrice", Double.class),
+                current.read("$.data.version", Integer.class));
+    return approval == null
+        ? at.put("/api/v1/products/" + insulin, body)
+        : at.put("/api/v1/products/" + insulin, body, "X-Approval", approval);
   }
 
   /** The till's price of one insulin pen for a walk-in customer at the cashier's branch. */

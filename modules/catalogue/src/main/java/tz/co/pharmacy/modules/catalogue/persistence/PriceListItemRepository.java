@@ -24,6 +24,15 @@ public interface PriceListItemRepository extends JpaRepository<PriceListItem, Lo
   @Query("select i from PriceListItem i where i.productUid = :product")
   List<PriceListItem> itemsOfProduct(@Param("product") java.util.UUID productUid);
 
+  /**
+   * Per product of these: its lowest price in any switched-on plan, every quantity break (rows of
+   * product uid, price; QA-PRICE-3).
+   */
+  @Query(
+      "select i.productUid, min(i.price) from PriceListItem i where i.priceList.active = true"
+          + " and i.productUid in :products group by i.productUid")
+  List<Object[]> lowestActiveOf(@Param("products") Collection<java.util.UUID> products);
+
   /** Per plan (its id): how many prices it holds and for how many products. */
   @Query(
       "select i.priceList.id, count(i), count(distinct i.productUid) from PriceListItem i"

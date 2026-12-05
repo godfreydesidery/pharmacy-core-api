@@ -265,6 +265,27 @@ Optional<PriceListView> priceList(UUID uid);      // one plan with every item
 // keeps the plan's items. price(...) reads the plan's items of the priced products only.
 ```
 
+QA round 2-3 of 5 Dec 2026 (deep prices, QA-PRICE-1 api#122, QA-PRICE-3 api#127):
+```java
+// PricingService: a plan price or rule, an import, a bulk update on a plan, one plan price and a branch price set
+//   (new or lower) more than PricingSettings.maxDiscountPercent() below the product's Normal Sale price need
+//   approvals.require(DEEP_PROMOTION, amount = how far below Normal in percent rounded up to the cent; reference =
+//   the plan's name, or the product's name for a branch price).
+// QA-PRICE-3, the other order: any save that RAISES a Normal Sale price (CatalogueService.changeProduct, the product
+//   import, PricingService.bulk on Normal, setPrice(product, null, price)) so far that one of the product's fixed
+//   prices in a switched-on plan (any quantity break) or one of its branch prices ends up more than maxDiscountPercent
+//   below the new Normal needs DEEP_PROMOTION: amount = the deepest of those prices' percent below the new Normal;
+//   reference = "<name> (<code>): Normal Sale <new price>" (name cut to 120 characters). One approval per save: a save
+//   that raises several products (bulk, import) names the deepest one's reference (ties: the smallest code) + " and N
+//   more", at the deepest percent. Lowering Normal, or a raise that leaves every such price within the maximum, needs
+//   none. Plan rules and promotions are percentages of Normal and are not re-checked.
+// CatalogueService (for an import): void approveNormalPricesTogether();  // collect to the transaction's end
+//                                   void requireNormalPriceApproval();   // one approval for those collected
+//   Changes collected and not approved are asked for before commit (fails closed).
+// Imports: an ImportProblem approval_required (or approval_invalid) also carries action, amount and reference (absent
+//   on other problems), so a client can ask for the approval and send the file again with X-Approval.
+```
+
 ## partners (`tz.co.pharmacy.modules.partners`)
 
 ```java

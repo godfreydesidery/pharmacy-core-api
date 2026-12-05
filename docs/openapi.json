@@ -7276,6 +7276,12 @@
       },
       "ImportProblem" : {
         "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "number"
+          },
           "column" : {
             "type" : "string"
           },
@@ -7283,6 +7289,9 @@
             "type" : "string"
           },
           "reason" : {
+            "type" : "string"
+          },
+          "reference" : {
             "type" : "string"
           },
           "row" : {

@@ -285,6 +285,20 @@ class ImportEngine {
                   .map(c -> c.heading(swahili))
                   .findFirst()
                   .orElse(null);
+      Object action = refusal.extras().get("action");
+      if (action != null) {
+        // What to approve, as the 403 problem names it (QA-PRICE-3).
+        Object amount = refusal.extras().get("amount");
+        Object reference = refusal.extras().get("reference");
+        return new ImportProblem(
+            row,
+            heading,
+            refusal.reason(),
+            refusal.getMessage(),
+            String.valueOf(action),
+            amount instanceof java.math.BigDecimal value ? value : null,
+            reference == null ? null : String.valueOf(reference));
+      }
       return new ImportProblem(row, heading, refusal.reason(), refusal.getMessage());
     }
     log.warn("import row {} failed", row, failure);

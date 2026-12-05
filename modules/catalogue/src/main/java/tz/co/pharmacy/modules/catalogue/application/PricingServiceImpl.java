@@ -48,9 +48,8 @@ class PricingServiceImpl implements PricingService {
   private final PriceHistory history;
   private final tz.co.pharmacy.modules.catalogue.persistence.PriceChangeRepository changes;
   private final CatalogueServiceImpl catalogue;
-  private final tz.co.pharmacy.modules.catalogue.ports.outbound.PricingSettings settings;
-  private final tz.co.pharmacy.platform.approval.Approvals approvals;
   private final tz.co.pharmacy.modules.catalogue.persistence.PriceListItemRepository listItems;
+  private final DeepPrices deep;
 
   @Override
   @Transactional(readOnly = true)
@@ -657,6 +656,18 @@ class PricingServiceImpl implements PricingService {
       // QA-PRICE-1: the plan's prices it lowers, as deep below Normal as a deep promotion.
       requireDeep(deepest, list.getName());
     }
+    if (list == null) {
+      // QA-PRICE-3: Normal prices it raises so far that a plan or branch price of the medicine
+      // ends up deep below them: one approval for the update, at the deepest.
+      deep.requireFor(
+          deep.deepened(
+              lines.stream()
+                  .map(
+                      l ->
+                          new DeepPrices.NormalChange(
+                              l.productUid(), l.code(), l.name(), l.oldPrice(), l.newPrice()))
+                  .toList()));
+    }
     Map<UUID, BigDecimal> newPrices = new HashMap<>();
     lines.forEach(l -> newPrices.put(l.productUid(), l.newPrice()));
     if (list == null) {
@@ -777,6 +788,11 @@ class PricingServiceImpl implements PricingService {
         throw Refusal.invalid("invalid_price", "Every medicine has a Normal Sale price.", "price");
       }
       BigDecimal before = product.getSellingPrice();
+      // QA-PRICE-3: raised so far that a plan or branch price of it ends up deep below it.
+      deep.changed(
+          List.of(
+              new DeepPrices.NormalChange(
+                  productUid, product.getSku(), product.getName(), before, Amounts.money(price))));
       product.reprice(Amounts.money(price));
       history.record(
           productUid,
@@ -1079,13 +1095,11 @@ class PricingServiceImpl implements PricingService {
    * price is a manager's decision, wherever it is set: a promotion (FRD-8), a plan's price or rule,
    * a branch price. One rule, so the owner sets one policy: the till's maximum discount, the
    * DEEP_PROMOTION approval, {@code percent} (how far below Normal) its amount. Null needs none.
+   * The other order, a Normal price raised above prices already set, is QA-PRICE-3 ({@link
+   * DeepPrices}).
    */
   private void requireDeep(BigDecimal percent, String reference) {
-    BigDecimal max = settings.maxDiscountPercent();
-    if (percent != null && max != null && percent.compareTo(max) > 0) {
-      approvals.require(
-          tz.co.pharmacy.platform.approval.ApprovalActions.DEEP_PROMOTION, percent, reference);
-    }
+    deep.require(percent, reference);
   }
 
   /**
@@ -1135,14 +1149,11 @@ class PricingServiceImpl implements PricingService {
    * fraction past the maximum counts as past it); null when it is not below.
    */
   private static BigDecimal below(BigDecimal normal, BigDecimal price) {
-    if (normal == null || normal.signum() <= 0 || price == null || price.compareTo(normal) >= 0) {
-      return null;
-    }
-    return normal.subtract(price).multiply(HUNDRED).divide(normal, 2, java.math.RoundingMode.UP);
+    return DeepPrices.below(normal, price);
   }
 
   private static BigDecimal deeper(BigDecimal a, BigDecimal b) {
-    return a == null ? b : b == null ? a : a.max(b);
+    return DeepPrices.deeper(a, b);
   }
 
   private Map<UUID, String> names(java.util.stream.Stream<UUID> uids) {

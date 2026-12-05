@@ -32,6 +32,12 @@ import tz.co.pharmacy.platform.kernel.TaxCategory;
  * product with it, and an empty Code adds a product with the next automatic code (P00001). The
  * columns are the product export's, so a pharmacy can export, edit and import back. The category
  * must exist; a manufacturer that does not is added.
+ *
+ * <p>A file that raises Normal prices so far that a medicine's plan or branch price ends up more
+ * than the pharmacy's maximum discount below its new price needs a manager's approval once for the
+ * whole file (DEEP_PROMOTION, QA-PRICE-3; amount the deepest percent, reference the deepest
+ * medicine's "name (code): Normal Sale price", then "and N more"): without {@code X-Approval} the
+ * report lists {@code approval_required} and nothing is saved.
  */
 @Component
 class ProductImport implements Importer<ProductImport.Plan> {
@@ -254,7 +260,15 @@ class ProductImport implements Importer<ProductImport.Plan> {
 
       @Override
       public void save(Plan plan) {
+        // QA-PRICE-3: Normal prices raised above the medicines' plan or branch prices are approved
+        // once for the file, in finish.
+        catalogue.approveNormalPricesTogether();
         ProductImport.this.save(plan);
+      }
+
+      @Override
+      public void finish() {
+        catalogue.requireNormalPriceApproval();
       }
     };
   }
