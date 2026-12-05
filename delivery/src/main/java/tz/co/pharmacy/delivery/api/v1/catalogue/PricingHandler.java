@@ -109,7 +109,9 @@ public class PricingHandler {
 
   /**
    * {@code price} null removes the branch price. The branch must be one the caller may work in (403
-   * branch_not_allowed), as when it is named in {@code X-Branch-Id} (ISO-9).
+   * branch_not_allowed), as when it is named in {@code X-Branch-Id} (ISO-9). A new or lower price
+   * more than the maximum discount below Normal needs a manager (403 approval_required,
+   * DEEP_PROMOTION; QA-PRICE-1).
    */
   public record BranchPriceRequest(UUID productUid, UUID branchUid, BigDecimal price) {}
 
@@ -130,6 +132,11 @@ public class PricingHandler {
     return ApiResponse.ok(Pages.slice(pricing.promotions()), "Promotions retrieved");
   }
 
+  /**
+   * A promotion for one branch ({@code branchUid}) needs a branch the caller may work in (403
+   * branch_not_allowed), as a branch price does (QA-PRICE-2). One for every branch (null) is left
+   * to {@code catalogue.manage} alone.
+   */
   @PostMapping("/promotions")
   @ResponseStatus(HttpStatus.CREATED)
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
@@ -137,9 +144,14 @@ public class PricingHandler {
     if (body == null) {
       throw Refusal.malformed("The request needs a body.");
     }
+    BranchAccess.requireAllowedBranch(body.branchUid());
     return ApiResponse.created(pricing.savePromotion(null, body), "Promotion created");
   }
 
+  /**
+   * As {@link #createPromotion}: both the branch the promotion is for now and the one it is moved
+   * to must be the caller's (403 branch_not_allowed).
+   */
   @PutMapping("/promotions/{uid}")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
   public ApiResponse<PromotionView> changePromotion(
@@ -147,17 +159,28 @@ public class PricingHandler {
     if (body == null) {
       throw Refusal.malformed("The request needs a body.");
     }
+    requirePromotionBranch(uid);
+    BranchAccess.requireAllowedBranch(body.branchUid());
     return ApiResponse.ok(pricing.savePromotion(uid, body), "Promotion saved");
   }
 
   /**
    * Switches the promotion off. A promotion is never deleted (FRD-8): the sales it priced keep
-   * naming it, and the list still shows it, inactive.
+   * naming it, and the list still shows it, inactive. One for a single branch is switched off only
+   * by someone who may work there (403 branch_not_allowed).
    */
   @DeleteMapping("/promotions/{uid}")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
   public ApiResponse<PromotionView> deletePromotion(@PathVariable UUID uid) {
+    requirePromotionBranch(uid);
     return ApiResponse.ok(pricing.switchOffPromotion(uid), "Promotion switched off");
+  }
+
+  /** The branch the promotion {@code uid} is for, when one, must be the caller's (QA-PRICE-2). */
+  private void requirePromotionBranch(UUID uid) {
+    pricing
+        .promotion(uid)
+        .ifPresent(existing -> BranchAccess.requireAllowedBranch(existing.branchUid()));
   }
 
   public record QuoteLine(UUID productUid, Integer quantity) {}

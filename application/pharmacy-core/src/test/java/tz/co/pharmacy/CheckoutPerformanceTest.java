@@ -189,6 +189,8 @@ class CheckoutPerformanceTest extends IntegrationTest {
     for (UUID product : others) {
       items.append("{\"productUid\":\"%s\",\"minQuantity\":1,\"price\":450},".formatted(product));
     }
+    // The break at 850 is 15% below Normal: within the maximum, it needs no approval (QA-PRICE-1).
+    admin.put("/api/v1/settings", "{\"maxDiscountPercent\":20}").expect(200);
     String plan =
         admin
             .post(

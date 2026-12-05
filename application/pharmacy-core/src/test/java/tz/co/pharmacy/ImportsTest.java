@@ -234,6 +234,8 @@ class ImportsTest extends IntegrationTest {
         .expect(200);
     String pcm = admin.get("/api/v1/products?q=PCM").expect(200).string("$.data.items[0].uid");
     String amx = admin.get("/api/v1/products?q=AMX").expect(200).string("$.data.items[0].uid");
+    // Plans' prices up to the maximum discount need no approval (QA-PRICE-1, PricingApprovalsTest).
+    admin.put("/api/v1/settings", "{\"maxDiscountPercent\":50}").expect(200);
     String list =
         admin
             .post(

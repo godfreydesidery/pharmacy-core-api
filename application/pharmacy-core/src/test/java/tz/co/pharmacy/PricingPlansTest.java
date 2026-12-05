@@ -70,6 +70,8 @@ class PricingPlansTest extends IntegrationTest {
                   .formatted(p, p.substring(0, 6), LocalDate.now().plusYears(2)))
           .expect(201);
     }
+    // Plans' prices up to the maximum discount need no approval (QA-PRICE-1, PricingApprovalsTest).
+    admin.put("/api/v1/settings", "{\"maxDiscountPercent\":50}").expect(200);
     // Wholesale: for wholesale customers, no rule (a medicine without a price is blocked).
     wholesalePlan =
         admin

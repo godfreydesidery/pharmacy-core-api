@@ -25,6 +25,11 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  * the price. A product and minimum quantity already on the list get the new price; others are
  * added; items the file does not name stay as they are. The list is saved whole, once, after every
  * row is read. Its template holds the list's current items, so it can be edited and imported back.
+ *
+ * <p>A file that lowers prices more than the pharmacy's maximum discount below Normal needs a
+ * manager's approval once for the whole file (DEEP_PROMOTION, as products whose class changes and
+ * late opening stock do): without {@code X-Approval} the report lists {@code approval_required} and
+ * nothing is saved (QA-PRICE-1). Prices the file leaves as they are never ask again.
  */
 @Component
 class PriceListImport {

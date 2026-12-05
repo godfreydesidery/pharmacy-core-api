@@ -50,6 +50,9 @@ class PricingTest extends IntegrationTest {
     }
     String wholesale = customer(admin, "City Clinic", "WHOLESALE");
     String special = customer(admin, "Mama Upendo", "RETAIL");
+    // Prices and promotions up to the maximum discount need no approval (QA-PRICE-1,
+    // ControlsSalesTest, PricingApprovalsTest): the wholesale break is 20% below Normal.
+    admin.put("/api/v1/settings", "{\"maxDiscountPercent\":20}").expect(200);
 
     admin
         .post(
@@ -74,8 +77,6 @@ class PricingTest extends IntegrationTest {
             "/api/v1/branch-prices",
             "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":550}".formatted(b, branch))
         .expect(200);
-    // Promotions up to the till's maximum discount need no approval (ControlsSalesTest).
-    admin.put("/api/v1/settings", "{\"maxDiscountPercent\":20}").expect(200);
     admin
         .post(
             "/api/v1/promotions",

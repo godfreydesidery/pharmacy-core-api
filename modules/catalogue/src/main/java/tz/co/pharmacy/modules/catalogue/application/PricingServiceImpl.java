@@ -136,6 +136,17 @@ class PricingServiceImpl implements PricingService {
             : lists
                 .findByUid(uid)
                 .orElseThrow(() -> Refusal.notFound("price_list_not_found", "No such price list."));
+    // QA-PRICE-1: what the plan was, so that only what this save lowers is a manager's decision.
+    // A plan given to other customers (another type, customer or insurer) counts as new: its
+    // approved prices were approved for someone else.
+    boolean wasActive =
+        uid != null
+            && list.isActive()
+            && java.util.Objects.equals(list.getCustomerType(), type)
+            && java.util.Objects.equals(list.getCustomerUid(), c.customerUid())
+            && java.util.Objects.equals(list.getPayerUid(), c.payerUid());
+    BigDecimal adjustmentBefore = list.getAdjustmentPercent();
+    boolean active = c.active() == null || c.active();
     list.change(
         name,
         type,
@@ -144,12 +155,19 @@ class PricingServiceImpl implements PricingService {
         adjustment,
         c.validFrom(),
         c.validTo(),
-        c.active() == null || c.active());
+        active);
     list.forPayer(c.payerUid(), c.payerName());
+    Map<String, BigDecimal> before = new HashMap<>();
+    list.getItems()
+        .forEach(i -> before.put(i.getProductUid() + ":" + i.getMinQuantity(), i.getPrice()));
     if (uid != null && (c.items() == null || c.items().isEmpty())) {
       // A save that names no items keeps the plan's own: a client that listed the plans (which
       // come without their items, PERF-11) cannot empty a plan by saving its name or dates. A
       // plan's prices are removed one by one (DELETE /pricing-plans/{plan}/prices/{product}).
+      if (active) {
+        // Its kept prices count only when this save switches the plan on.
+        requireDeepPlan(name, list.getItems(), before, wasActive, adjustmentBefore, adjustment);
+      }
       PriceList saved = lists.saveAndFlush(list);
       return view(saved, names(saved.getItems().stream().map(PriceListItem::getProductUid)));
     }
@@ -183,9 +201,9 @@ class PricingServiceImpl implements PricingService {
         throw Refusal.invalid("product_not_found", "No such product.", "items");
       }
     }
-    Map<String, BigDecimal> before = new HashMap<>();
-    list.getItems()
-        .forEach(i -> before.put(i.getProductUid() + ":" + i.getMinQuantity(), i.getPrice()));
+    if (active) {
+      requireDeepPlan(name, items, before, wasActive, adjustmentBefore, adjustment);
+    }
     list.items(items);
     PriceList saved = lists.saveAndFlush(list);
     Map<String, BigDecimal> after = new HashMap<>();
@@ -241,9 +259,11 @@ class PricingServiceImpl implements PricingService {
   public void setBranchPrice(UUID productUid, UUID branchUid, BigDecimal price) {
     Checks.required(productUid, "productUid");
     Checks.required(branchUid, "branchUid");
-    if (products.findByUid(productUid).isEmpty()) {
-      throw Refusal.invalid("product_not_found", "No such product.", "productUid");
-    }
+    Product product =
+        products
+            .findByUid(productUid)
+            .orElseThrow(
+                () -> Refusal.invalid("product_not_found", "No such product.", "productUid"));
     Optional<BranchPrice> existing =
         branchPrices.findByProductUidAndBranchUid(productUid, branchUid);
     if (price == null) {
@@ -252,6 +272,11 @@ class PricingServiceImpl implements PricingService {
     }
     if (price.signum() < 0) {
       throw Refusal.invalid("invalid_price", "price cannot be negative.", "price");
+    }
+    // QA-PRICE-1: a branch price sells to every walk-in there; as deep below Normal as a deep
+    // promotion, it is a manager's decision too (a new or lower price; raising one needs none).
+    if (existing.isEmpty() || price.compareTo(existing.get().getPrice()) < 0) {
+      requireDeep(below(product.getSellingPrice(), price), product.getName());
     }
     existing.ifPresentOrElse(
         b -> b.price(Amounts.money(price)),
@@ -268,6 +293,24 @@ class PricingServiceImpl implements PricingService {
         categories.findAllByOrderByNameAsc().stream()
             .collect(Collectors.toMap(Category::getUid, Category::getName, (a, b) -> a));
     return all.stream().map(p -> view(p, productNames, categoryNames)).toList();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<PromotionView> promotion(UUID uid) {
+    return promotions
+        .findByUid(uid)
+        .map(
+            p ->
+                view(
+                    p,
+                    names(
+                        p.getProductUid() == null
+                            ? java.util.stream.Stream.empty()
+                            : java.util.stream.Stream.of(p.getProductUid())),
+                    categories.findAllByOrderByNameAsc().stream()
+                        .collect(
+                            Collectors.toMap(Category::getUid, Category::getName, (a, b) -> a))));
   }
 
   @Override
@@ -298,11 +341,9 @@ class PricingServiceImpl implements PricingService {
                 .findByUid(uid)
                 .orElseThrow(() -> Refusal.notFound("promotion_not_found", "No such promotion."));
     boolean active = c.active() == null || c.active();
-    BigDecimal max = settings.maxDiscountPercent();
-    if (active && max != null && percent.compareTo(max) > 0) {
+    if (active) {
       // FRD-8: a promotion deeper than the till's maximum discount is a manager's decision.
-      approvals.require(
-          tz.co.pharmacy.platform.approval.ApprovalActions.DEEP_PROMOTION, percent, name);
+      requireDeep(percent, name);
     }
     promotion.change(
         name, percent, c.productUid(), c.categoryUid(), c.branchUid(), from, to, active);
@@ -587,6 +628,7 @@ class PricingServiceImpl implements PricingService {
     }
     boolean onlyMissing = list != null && Boolean.TRUE.equals(c.onlyMissing());
     List<BulkLine> lines = new ArrayList<>();
+    BigDecimal deepest = null;
     for (Product p : products.findAll(org.springframework.data.domain.Sort.by("name"))) {
       if (!p.isActive()
           || (tree != null && (p.getCategory() == null || !tree.contains(p.getCategory().getUid())))
@@ -603,10 +645,17 @@ class PricingServiceImpl implements PricingService {
         continue;
       }
       lines.add(new BulkLine(p.getUid(), p.getSku(), p.getName(), old, target));
+      if (list != null && (old == null || target.compareTo(old) < 0)) {
+        deepest = deeper(deepest, below(p.getSellingPrice(), target));
+      }
     }
     String planName = list == null ? PriceHistory.NORMAL_SALE : list.getName();
     if (!apply) {
       return new BulkResult(planName, lines, false);
+    }
+    if (list != null && list.isActive()) {
+      // QA-PRICE-1: the plan's prices it lowers, as deep below Normal as a deep promotion.
+      requireDeep(deepest, list.getName());
     }
     Map<UUID, BigDecimal> newPrices = new HashMap<>();
     lines.forEach(l -> newPrices.put(l.productUid(), l.newPrice()));
@@ -751,6 +800,10 @@ class PricingServiceImpl implements PricingService {
               .map(PriceListItem::getPrice)
               .findFirst()
               .orElse(null);
+      if (list.isActive() && price != null && (before == null || price.compareTo(before) < 0)) {
+        // QA-PRICE-1: a new or lower price in the plan, as deep as a deep promotion.
+        requireDeep(below(product.getSellingPrice(), price), list.getName());
+      }
       List<PriceListItem> replacement = new ArrayList<>();
       for (PriceListItem i : list.getItems()) {
         if (!(i.getProductUid().equals(productUid) && i.getMinQuantity() == min)) {
@@ -1019,6 +1072,77 @@ class PricingServiceImpl implements PricingService {
   private static BigDecimal adjust(BigDecimal price, BigDecimal percent) {
     return Amounts.money(price.multiply(HUNDRED.add(percent)).movePointLeft(2))
         .max(BigDecimal.ZERO);
+  }
+
+  /**
+   * QA-PRICE-1: a price more than the pharmacy's maximum discount below the medicine's Normal Sale
+   * price is a manager's decision, wherever it is set: a promotion (FRD-8), a plan's price or rule,
+   * a branch price. One rule, so the owner sets one policy: the till's maximum discount, the
+   * DEEP_PROMOTION approval, {@code percent} (how far below Normal) its amount. Null needs none.
+   */
+  private void requireDeep(BigDecimal percent, String reference) {
+    BigDecimal max = settings.maxDiscountPercent();
+    if (percent != null && max != null && percent.compareTo(max) > 0) {
+      approvals.require(
+          tz.co.pharmacy.platform.approval.ApprovalActions.DEEP_PROMOTION, percent, reference);
+    }
+  }
+
+  /**
+   * {@link #requireDeep} for a plan's save: only what it lowers counts (a new or lower price, a new
+   * or deeper rule), so a plan whose deep prices were approved is saved or imported again without
+   * asking for them again; every price and the rule when the save switches the plan on or gives it
+   * to other customers ({@code wasActive} false), as a switched-off plan prices nothing. One
+   * approval covers the save, at its deepest percent.
+   */
+  private void requireDeepPlan(
+      String reference,
+      java.util.Collection<PriceListItem> items,
+      Map<String, BigDecimal> before,
+      boolean wasActive,
+      BigDecimal adjustmentBefore,
+      BigDecimal adjustment) {
+    BigDecimal deepest = null;
+    if (adjustment != null
+        && adjustment.signum() < 0
+        && (!wasActive || adjustmentBefore == null || adjustment.compareTo(adjustmentBefore) < 0)) {
+      deepest = adjustment.negate();
+    }
+    List<PriceListItem> lowered =
+        items.stream()
+            .filter(
+                i -> {
+                  BigDecimal old =
+                      wasActive ? before.get(i.getProductUid() + ":" + i.getMinQuantity()) : null;
+                  return old == null || i.getPrice().compareTo(old) < 0;
+                })
+            .toList();
+    if (!lowered.isEmpty()) {
+      Map<UUID, BigDecimal> normal =
+          products
+              .findByUidIn(lowered.stream().map(PriceListItem::getProductUid).distinct().toList())
+              .stream()
+              .collect(Collectors.toMap(Product::getUid, Product::getSellingPrice));
+      for (PriceListItem i : lowered) {
+        deepest = deeper(deepest, below(normal.get(i.getProductUid()), i.getPrice()));
+      }
+    }
+    requireDeep(deepest, reference);
+  }
+
+  /**
+   * How far {@code price} is below {@code normal}, in percent rounded up to the cent (so a price a
+   * fraction past the maximum counts as past it); null when it is not below.
+   */
+  private static BigDecimal below(BigDecimal normal, BigDecimal price) {
+    if (normal == null || normal.signum() <= 0 || price == null || price.compareTo(normal) >= 0) {
+      return null;
+    }
+    return normal.subtract(price).multiply(HUNDRED).divide(normal, 2, java.math.RoundingMode.UP);
+  }
+
+  private static BigDecimal deeper(BigDecimal a, BigDecimal b) {
+    return a == null ? b : b == null ? a : a.max(b);
   }
 
   private Map<UUID, String> names(java.util.stream.Stream<UUID> uids) {
