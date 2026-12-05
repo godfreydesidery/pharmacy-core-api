@@ -38,9 +38,12 @@ public interface StockCounts {
    * Posts every counted line whose count differs from the book quantity as a COUNT_CORRECTION
    * adjustment: counted − (expected + what the batch's stock moved at the branch since the sheet),
    * so sales and receipts during the count are not taken for losses or gains. Uncounted lines are
-   * left alone. A view's variance is reckoned the same way. 422 count_posted. A loss in total at
-   * cost above the pharmacy's limit needs a manager (STOCK_WRITE_OFF); any loss of a controlled
-   * medicine always does (CONTROLLED_WRITE_OFF), for the count's whole loss.
+   * left alone. A view's variance is reckoned the same way. 422 count_posted. One approval per
+   * count: its losses in total at cost, or its gains in total at cost, above the pharmacy's limit
+   * need a manager (STOCK_WRITE_OFF), each judged on its own; any difference of a controlled
+   * medicine, a loss or a gain, always does (CONTROLLED_WRITE_OFF). The approval is for the larger
+   * of the two totals and names the count, with its losses and gains when it has gains
+   * (QA-STOCK-1).
    */
   StockCountView post(UUID uid);
 

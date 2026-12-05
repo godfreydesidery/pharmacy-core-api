@@ -55,10 +55,14 @@ class StockControls {
 
   /** A write-off's note: 422 note_required when it has none. */
   static String requireNote(String note, String field) {
+    return requireNote(note, field, "Say why the stock is written off (a note is required).");
+  }
+
+  /** As {@link #requireNote(String, String)}, saying {@code message} when the note is missing. */
+  static String requireNote(String note, String field, String message) {
     String text = Checks.optionalText(note, field, 500);
     if (text == null) {
-      throw Refusal.invalid(
-          "note_required", "Say why the stock is written off (a note is required).", field);
+      throw Refusal.invalid("note_required", message, field);
     }
     return text;
   }

@@ -109,8 +109,11 @@ class ControlsStockTest extends IntegrationTest {
     manager
         .post("/api/v1/stock/adjustments", one, "X-Approval", approveFor(controlled))
         .expect(201);
-    // Stock found (an increase) is no write-off.
-    manager.post("/api/v1/stock/adjustments", adjustment(morphine, mor, 1, null)).expect(201);
+    // Stock found (an increase) of a controlled medicine is approved too (QA-STOCK-1).
+    String found = adjustment(morphine, mor, 1, "COUNT_CORRECTION", "Found behind the shelf");
+    Response more = manager.post("/api/v1/stock/adjustments", found).expect(403);
+    assertThat(more.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
+    manager.post("/api/v1/stock/adjustments", found, "X-Approval", approveFor(more)).expect(201);
 
     // A destruction of a controlled medicine: note, then the manager who approves is the witness.
     String destruction =
@@ -145,6 +148,111 @@ class ControlsStockTest extends IntegrationTest {
             .expect(201);
     assertThat(small.string("$.data.witnessName")).isEqualTo("Asha");
     assertThat(small.read("$.data.witnessApproved", Boolean.class)).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "QA-STOCK-1: an increase says why with a reason that fits, a manager approves it above the"
+          + " limit and always for a controlled medicine, and each has its own journal reference")
+  void increases() {
+    String amoxil = product("Amoxicillin 500mg", "PRESCRIPTION", 1_000);
+    String morphine = product("Morphine 10mg", "CONTROLLED", 100);
+    String amx = opening(manager, amoxil, "AMX-1", 100, 1_000).string("$.data.batchUid");
+    String mor = opening(manager, morphine, "MOR-1", 49, 100).string("$.data.batchUid");
+
+    // +50 morphine: always a manager's approval, at cost, named as an increase.
+    String fifty = adjustment(morphine, mor, 50, "COUNT_CORRECTION", "Recount of the safe");
+    Response controlled = manager.post("/api/v1/stock/adjustments", fifty).expect(403);
+    assertThat(controlled.string("$.reason")).isEqualTo("approval_required");
+    assertThat(controlled.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
+    assertThat(controlled.read("$.amount", Double.class)).isEqualTo(5_000.0);
+    assertThat(controlled.string("$.reference")).contains("increase");
+    assertThat(onHand(manager, morphine)).isEqualTo(49);
+    // An approval given for a reduction (4,900) does not add stock, even of less value (4,000).
+    String minus = adjustment(morphine, mor, -49, "COUNT_CORRECTION", "Recount of the safe");
+    String forReduction = approveFor(manager.post("/api/v1/stock/adjustments", minus).expect(403));
+    String forty = adjustment(morphine, mor, 40, "COUNT_CORRECTION", "Recount of the safe");
+    assertThat(
+            manager
+                .post("/api/v1/stock/adjustments", forty, "X-Approval", forReduction)
+                .expect(403)
+                .string("$.reason"))
+        .isEqualTo("approval_invalid");
+    String first =
+        manager
+            .post("/api/v1/stock/adjustments", fifty, "X-Approval", approveFor(controlled))
+            .expect(201)
+            .string("$.data.uid");
+    assertThat(onHand(manager, morphine)).isEqualTo(99);
+
+    // +1,000,000 amoxicillin (TZS 1bn at cost) is above the 50,000 limit; +5 (5,000) is not.
+    String million = adjustment(amoxil, amx, 1_000_000, "COUNT_CORRECTION", "Delivery found");
+    Response big = manager.post("/api/v1/stock/adjustments", million).expect(403);
+    assertThat(big.string("$.reason")).isEqualTo("approval_required");
+    assertThat(big.string("$.action")).isEqualTo("STOCK_WRITE_OFF");
+    assertThat(big.read("$.amount", Double.class)).isEqualTo(1_000_000_000.0);
+    assertThat(onHand(manager, amoxil)).isEqualTo(100);
+    String second =
+        manager
+            .post(
+                "/api/v1/stock/adjustments",
+                adjustment(amoxil, amx, 5, "COUNT_CORRECTION", "Box under the counter"))
+            .expect(201)
+            .string("$.data.uid");
+    String third =
+        manager
+            .post(
+                "/api/v1/stock/adjustments",
+                adjustment(amoxil, amx, 5, "OTHER", "Second box under the counter"))
+            .expect(201)
+            .string("$.data.uid");
+    assertThat(onHand(manager, amoxil)).isEqualTo(110);
+
+    // Every increase says why: no note is 422, as for a reduction.
+    Response unexplained =
+        manager
+            .post("/api/v1/stock/adjustments", adjustment(amoxil, amx, 1, "COUNT_CORRECTION", null))
+            .expect(422);
+    assertThat(unexplained.string("$.reason")).isEqualTo("note_required");
+    assertThat(unexplained.string("$.field")).isEqualTo("note");
+
+    // A loss reason cannot add stock; it still takes stock off.
+    for (String loss : List.of("THEFT_LOSS", "DAMAGE", "EXPIRED_WRITE_OFF")) {
+      Response refused =
+          manager
+              .post(
+                  "/api/v1/stock/adjustments",
+                  adjustment(amoxil, amx, 5, loss, "Found it after all"))
+              .expect(422);
+      assertThat(refused.string("$.reason")).isEqualTo("invalid_reason_code");
+      assertThat(refused.string("$.field")).isEqualTo("reasonCode");
+    }
+    manager
+        .post("/api/v1/stock/adjustments", adjustment(amoxil, amx, -5, "THEFT_LOSS", "Shoplifted"))
+        .expect(201);
+    assertThat(onHand(manager, amoxil)).isEqualTo(105);
+
+    // Each adjustment, made seconds apart, has its own journal reference: its whole movement uid.
+    List<String> uids = List.of(first, second, third);
+    eventually(
+        () ->
+            admin
+                    .get("/api/v1/journal?limit=100")
+                    .expect(200)
+                    .json()
+                    .<List<Object>>read("$.data.items[?(@.sourceType == 'STOCK_ADJUSTMENT')]")
+                    .size()
+                >= 4);
+    List<String> references =
+        admin
+            .get("/api/v1/journal?limit=100")
+            .expect(200)
+            .json()
+            .read("$.data.items[?(@.sourceType == 'STOCK_ADJUSTMENT')].sourceReference");
+    assertThat(references).doesNotHaveDuplicates();
+    for (String uid : uids) {
+      assertThat(references).contains("ADJ-" + uid.toUpperCase());
+    }
   }
 
   // ------------------------------------------------------------------ FRD-12 stock-takes
@@ -567,10 +675,15 @@ class ControlsStockTest extends IntegrationTest {
   }
 
   private static String adjustment(String product, String batch, int change, String note) {
+    return adjustment(product, batch, change, "DAMAGE", note);
+  }
+
+  private static String adjustment(
+      String product, String batch, int change, String reason, String note) {
     return """
-        {"productUid":"%s","batchUid":"%s","quantityChange":%d,"reasonCode":"DAMAGE","note":%s}
+        {"productUid":"%s","batchUid":"%s","quantityChange":%d,"reasonCode":"%s","note":%s}
         """
-        .formatted(product, batch, change, note == null ? "null" : "\"" + note + "\"");
+        .formatted(product, batch, change, reason, note == null ? "null" : "\"" + note + "\"");
   }
 
   private static String line(Response sheet, String batch) {

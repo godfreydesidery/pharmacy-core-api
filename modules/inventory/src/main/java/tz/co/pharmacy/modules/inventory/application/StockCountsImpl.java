@@ -158,7 +158,8 @@ class StockCountsImpl implements StockCounts {
             .toList();
     Map<StockCountLine, Batch> batchOf = new java.util.HashMap<>();
     BigDecimal loss = BigDecimal.ZERO;
-    boolean controlledLoss = false;
+    BigDecimal gain = BigDecimal.ZERO;
+    boolean controlled = false;
     for (StockCountLine line : counted) {
       products.lockSnapshot(line.getProductUid());
       Batch batch =
@@ -171,12 +172,17 @@ class StockCountsImpl implements StockCounts {
       int difference = line.getCounted() - now;
       if (difference < 0) {
         loss = loss.add(batch.getUnitCost().multiply(BigDecimal.valueOf(-difference)));
-        controlledLoss |= controls.controlled(line.getProductUid());
+      } else if (difference > 0) {
+        gain = gain.add(batch.getUnitCost().multiply(BigDecimal.valueOf(difference)));
       }
+      controlled |= difference != 0 && controls.controlled(line.getProductUid());
     }
-    // FRD-12: the count's loss, at cost, approved once for the whole count.
-    if (loss.signum() > 0) {
-      controls.approveWriteOff(controlledLoss, loss, count.getNumber());
+    // FRD-12 and QA-STOCK-1: the count is approved once for the whole document, its losses and its
+    // gains at cost, each judged against the limit on its own (a gain never nets a loss away): a
+    // controlled medicine counted different either way always. Stock found inflates the register
+    // and the books as much as stock lost.
+    if (loss.signum() > 0 || gain.signum() > 0) {
+      controls.approveWriteOff(controlled, loss.max(gain), countReference(count, loss, gain));
     }
     controls.covered(
         () -> {
@@ -197,6 +203,23 @@ class StockCountsImpl implements StockCounts {
         });
     count.posted(clock.instant(), ExecutionContext.actor().reference());
     return view(count, true, false);
+  }
+
+  /**
+   * What a count's approval is for: its number when it only loses stock (as before gains were
+   * approved), else also the losses and gains it posts, so an approval names the gains it covers
+   * and one given for other figures (a losses-only count recounted with gains) is refused.
+   */
+  private static String countReference(StockCount count, BigDecimal loss, BigDecimal gain) {
+    if (gain.signum() == 0) {
+      return count.getNumber();
+    }
+    return count.getNumber()
+        + " (losses "
+        + Amounts.money(loss).toPlainString()
+        + ", gains "
+        + Amounts.money(gain).toPlainString()
+        + ")";
   }
 
   private StockCount open(UUID uid) {

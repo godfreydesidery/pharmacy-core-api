@@ -70,6 +70,11 @@ class StockServiceImpl implements StockService, ProductSnapshots {
   /** The batch of a QUANTITY product, which has no batches of its own. */
   static final String IMPLICIT_BATCH = "-";
 
+  /** Reasons that say stock left the shelf: refused on an adjustment that adds stock. */
+  private static final Set<AdjustmentReason> LOSS_REASONS =
+      Set.of(
+          AdjustmentReason.DAMAGE, AdjustmentReason.THEFT_LOSS, AdjustmentReason.EXPIRED_WRITE_OFF);
+
   private final ProductRecordRepository products;
   private final BatchRepository batches;
   private final StockLevelRepository levels;
@@ -300,13 +305,24 @@ class StockServiceImpl implements StockService, ProductSnapshots {
       throw Refusal.invalid(
           "invalid_quantity_change", "quantityChange must not be zero.", "quantityChange");
     }
-    // FRD-5: stock written off says why, and a manager approves a controlled medicine always and
-    // other stock above the pharmacy's limit, at the batch's cost. A destruction, stock-take or
-    // transfer shortfall is approved once for its total and writes its lines off covered.
+    // QA-STOCK-1: a reason that says stock left (damaged, stolen, expired) cannot add stock.
+    if (change > 0 && LOSS_REASONS.contains(reason)) {
+      throw Refusal.invalid(
+              "invalid_reason_code",
+              reason.name() + " is a reason for a reduction; stock that was added needs another.",
+              "reasonCode")
+          .with("reasonCode", reason.name());
+    }
+    // FRD-5 and QA-STOCK-1: every adjustment says why, and a manager approves a controlled medicine
+    // always and other stock above the pharmacy's limit, at the batch's cost, whichever way it
+    // moves: stock added unapproved inflates the register and the books as much as stock lost. A
+    // destruction, stock-take or transfer shortfall is approved once for its total and adjusts its
+    // lines covered.
     String note =
         change < 0
             ? StockControls.requireNote(command.note(), "note")
-            : Checks.optionalText(command.note(), "note", 500);
+            : StockControls.requireNote(
+                command.note(), "note", "Say why the stock is added (a note is required).");
     ProductRecord product = product(productUid);
     int before = (int) levels.quantityAt(branch, productUid);
     StockLevel level =
@@ -326,12 +342,19 @@ class StockServiceImpl implements StockService, ProductSnapshots {
           .with("requested", -change)
           .about("quantityChange");
     }
-    // Asked only of a write-off that can be made.
-    if (change < 0 && !controls.isCovered()) {
+    // Asked only of an adjustment that can be made. An increase names itself in the reference, so
+    // an approval given for a reduction never lets stock be added, nor the other way round.
+    if (!controls.isCovered()) {
       controls.approveWriteOff(
           controls.controlled(productUid),
-          batch.getUnitCost().multiply(BigDecimal.valueOf(-change)),
-          product.getName() + " batch " + batch.getBatchNumber() + " (" + reason.name() + ")");
+          batch.getUnitCost().multiply(BigDecimal.valueOf(Math.abs(change))),
+          product.getName()
+              + " batch "
+              + batch.getBatchNumber()
+              + " ("
+              + reason.name()
+              + (change > 0 ? ", increase" : "")
+              + ")");
     }
     List<String> serials = SerialRules.normalise(command.serialNumbers(), "serialNumbers");
     if (product.serialTracked()) {
