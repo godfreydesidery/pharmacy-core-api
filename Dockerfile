@@ -19,7 +19,10 @@ RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination 
 
 # ---- runtime ----
 FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
+# The base image is pinned; its Alpine packages are brought up to date at build time, so a fix
+# published after the pin (busybox, openssl, ...) reaches the image without a new base image.
 RUN addgroup -S pharmacy && adduser -S pharmacy -G pharmacy \
+ && apk upgrade --no-cache \
  && apk add --no-cache wget
 WORKDIR /app
 COPY --from=layers --chown=pharmacy:pharmacy /layers/extracted/dependencies/ ./
