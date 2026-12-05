@@ -482,6 +482,70 @@ class ControlsStockTest extends IntegrationTest {
         .contains("approval_required");
   }
 
+  @Test
+  @DisplayName(
+      "QA-IMP-1: a product import changing two classes lists both rows but one approval, the first"
+          + " row's; with it the import saves both; another product's approval is refused")
+  void scheduleChangeImport() {
+    String codeine = product("Codeine 30mg", "OTC", 150);
+    String tramadol = product("Tramadol 50mg", "OTC", 200);
+    byte[] file =
+        ("Code,Name,Type,Generic name,Dosage form,Schedule,Cost,Price\r\n"
+                + "%s,Codeine 30mg,MEDICINE,Codeine 30mg,TABLET,PRESCRIPTION,150,300\r\n"
+                + "%s,Tramadol 50mg,MEDICINE,Tramadol 50mg,TABLET,PRESCRIPTION,200,400\r\n")
+            .formatted(sku(codeine), sku(tramadol))
+            .getBytes(StandardCharsets.UTF_8);
+    // Imported from the catalogue, without a branch: the approval is asked without one too.
+    Api editor = manager.in(tenant, null);
+
+    Response check = editor.upload("/api/v1/products/import/check", "products.csv", file);
+    assertThat(check.expect(200).json().<List<String>>read("$.data.problems[*].reason"))
+        .containsExactly("approval_required", "approval_required");
+    assertThat(check.json().<List<Integer>>read("$.data.problems[*].row")).containsExactly(2, 3);
+    // One approval covers the file's class changes: the first row names it.
+    assertThat(check.json().<List<Object>>read("$.data.approvals")).hasSize(1);
+    assertThat(check.string("$.data.approvals[0].action")).isEqualTo("SCHEDULE_CHANGE");
+    assertThat(check.string("$.data.approvals[0].reference"))
+        .isEqualTo("Codeine 30mg: OTC to PRESCRIPTION");
+    assertThat(check.optional("$.data.approvals[0].branchUid")).isNull();
+
+    // The second row's approval is not the one the import asks for.
+    String wrong = approval(editor, "SCHEDULE_CHANGE", 0, "Tramadol 50mg: OTC to PRESCRIPTION");
+    Response refused =
+        editor
+            .upload("/api/v1/products/import", "products.csv", file, "X-Approval", wrong)
+            .expect(200);
+    assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
+    assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
+        .containsExactly("approval_invalid");
+
+    String token =
+        approval(
+            editor,
+            check.string("$.data.approvals[0].action"),
+            0,
+            check.string("$.data.approvals[0].reference"));
+    Response saved =
+        editor
+            .upload("/api/v1/products/import", "products.csv", file, "X-Approval", token)
+            .expect(200);
+    assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
+    assertThat(admin.get("/api/v1/products/" + codeine).expect(200).string("$.data.schedule"))
+        .isEqualTo("PRESCRIPTION");
+    assertThat(admin.get("/api/v1/products/" + tramadol).expect(200).string("$.data.schedule"))
+        .isEqualTo("PRESCRIPTION");
+  }
+
+  /** The owner's approval, on the screen of {@code at}, of {@code action} for {@code reference}. */
+  private String approval(Api at, String action, Number amount, String reference) {
+    return at.post(
+            "/api/v1/approvals",
+            "{\"action\":\"%s\",\"amount\":%s,\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"%s\"}"
+                .formatted(action, amount, reference, adminEmail, ADMIN_PASSWORD))
+        .expect(201)
+        .string("$.data.token");
+  }
+
   // ------------------------------------------------------------------ FRD-15 transfers
 
   @Test

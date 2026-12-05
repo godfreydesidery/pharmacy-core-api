@@ -23,6 +23,15 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  * writes every row in one transaction or, when any row has a problem, nothing. Both answer an
  * {@link ImportReport}: the rows read, what they add and change, and every problem by row and
  * column. Each takes the permission of adding the record by hand.
+ *
+ * <p>Rows a manager must approve (a deep price in a price list, DEEP_PROMOTION; a product whose
+ * dispensing class changes, SCHEDULE_CHANGE; opening stock in a branch that has traded,
+ * LATE_OPENING_STOCK) are not a 403: the report lists them as {@code approval_required} problems,
+ * each with its {@code approval} ({@code action}, {@code amount}, {@code reference}, {@code
+ * branchUid}, {@code selfApproval}), and {@link ImportReport#approvals()} lists what the import
+ * needs, one per action (QA-IMP-1). The import sent again with {@code X-Approval} (one token per
+ * approval, comma-separated) saves; an approval for another action, reference, branch or a smaller
+ * amount is refused ({@code approval_invalid}, nothing saved).
  */
 @RestController
 @RequestMapping("/api/v1")

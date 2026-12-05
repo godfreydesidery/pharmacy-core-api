@@ -29,7 +29,9 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  * <p>A file that lowers prices more than the pharmacy's maximum discount below Normal needs a
  * manager's approval once for the whole file (DEEP_PROMOTION, as products whose class changes and
  * late opening stock do): without {@code X-Approval} the report lists {@code approval_required} and
- * nothing is saved (QA-PRICE-1). Prices the file leaves as they are never ask again.
+ * nothing is saved (QA-PRICE-1). Prices the file leaves as they are never ask again. The problem
+ * and the report's {@code approvals} name the approval: DEEP_PROMOTION, the file's deepest percent
+ * below Normal as its amount, the plan's name as its reference (QA-IMP-1).
  */
 @Component
 class PriceListImport {

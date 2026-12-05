@@ -24,6 +24,11 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  *   <li>the rules: a check tries each row against the real rules in a transaction that is always
  *       rolled back; an import saves every row in one transaction, or none when one is refused.
  * </ol>
+ *
+ * <p>A row a manager must approve is refused like any other ({@code approval_required}), and its
+ * problem names the approval ({@link ImportApproval}); the report gathers them, one per action
+ * ({@link ImportReport#approvals()}). The import sent again with them as {@code X-Approval}
+ * consumes each in its one transaction, so a refused or rolled-back import leaves them unused.
  */
 @Component
 class ImportEngine {
@@ -285,7 +290,9 @@ class ImportEngine {
                   .map(c -> c.heading(swahili))
                   .findFirst()
                   .orElse(null);
-      return new ImportProblem(row, heading, refusal.reason(), refusal.getMessage());
+      // An approval_required keeps what to approve (QA-IMP-1), so the client can ask for it.
+      return new ImportProblem(
+          row, heading, refusal.reason(), refusal.getMessage(), ImportApproval.of(refusal));
     }
     log.warn("import row {} failed", row, failure);
     return new ImportProblem(

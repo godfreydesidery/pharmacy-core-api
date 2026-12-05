@@ -269,6 +269,84 @@ class PricingApprovalsTest extends IntegrationTest {
     assertThat(again.read("$.data.saved", Boolean.class)).isTrue();
   }
 
+  @Test
+  @DisplayName(
+      "QA-IMP-1: an import's report names the approval it needs (action, amount, reference,"
+          + " branch); with exactly that approval it imports; another reference, a smaller amount"
+          + " or another branch is refused and nothing is saved")
+  void importNamesItsApproval() {
+    String plan =
+        manager
+            .post(
+                "/api/v1/price-lists",
+                """
+                {"name":"Clinics","customerType":"WHOLESALE",
+                 "items":[{"productUid":"%s","minQuantity":1,"price":57000}]}
+                """
+                    .formatted(insulin))
+            .expect(201)
+            .string("$.data.uid");
+    String sku = admin.get("/api/v1/products/" + insulin).expect(200).string("$.data.sku");
+    String base = "/api/v1/price-lists/" + plan + "/import";
+    byte[] deep = ("Code,Min quantity,Price\n" + sku + ",1,100\n").getBytes(StandardCharsets.UTF_8);
+
+    // The check and the import say which approval: DEEP_PROMOTION, 99.84% below Normal (60,000 to
+    // 100, rounded up), the plan's name, the branch the import is sent in; nobody else can approve
+    // for the owner here, but a manager is not the owner, so no self-approval.
+    for (Response report :
+        List.of(
+            manager.upload(base + "/check", "prices.csv", deep).expect(200),
+            manager.upload(base, "prices.csv", deep).expect(200))) {
+      assertThat(report.read("$.data.saved", Boolean.class)).isFalse();
+      assertThat(report.json().<List<String>>read("$.data.problems[*].reason"))
+          .containsExactly("approval_required");
+      assertThat(report.string("$.data.problems[0].approval.action")).isEqualTo("DEEP_PROMOTION");
+      assertThat(report.json().<List<Object>>read("$.data.approvals")).hasSize(1);
+      assertThat(report.string("$.data.approvals[0].action")).isEqualTo("DEEP_PROMOTION");
+      assertThat(money(report, "$.data.approvals[0].amount")).isEqualTo(99.84);
+      assertThat(report.string("$.data.approvals[0].reference")).isEqualTo("Clinics");
+      assertThat(report.string("$.data.approvals[0].branchUid")).isEqualTo(kariakoo);
+      assertThat(report.read("$.data.approvals[0].selfApproval", Boolean.class)).isFalse();
+    }
+
+    // Approvals that do not match the import are refused, and nothing is saved.
+    String otherReference = approveFor(manager, "DEEP_PROMOTION", 100, "Wholesale");
+    String smaller = approveFor(manager, "DEEP_PROMOTION", 50, "Clinics");
+    String otherBranch = approveFor(manager.in(tenantUid, null), "DEEP_PROMOTION", 100, "Clinics");
+    for (String wrong : List.of(otherReference, smaller, otherBranch)) {
+      Response refused = manager.upload(base, "prices.csv", deep, "X-Approval", wrong).expect(200);
+      assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
+      assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
+          .containsExactly("approval_invalid");
+      // It still names the approval to ask for.
+      assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo("Clinics");
+    }
+    assertThat(
+            admin
+                .get("/api/v1/price-lists/" + plan)
+                .expect(200)
+                .read("$.data.items[0].price", Double.class))
+        .isEqualTo(57000.0);
+
+    // Exactly the approval the report named: imported, once.
+    Response report = manager.upload(base + "/check", "prices.csv", deep).expect(200);
+    String token =
+        approveFor(
+            manager,
+            report.string("$.data.approvals[0].action"),
+            money(report, "$.data.approvals[0].amount"),
+            report.string("$.data.approvals[0].reference"));
+    Response saved = manager.upload(base, "prices.csv", deep, "X-Approval", token).expect(200);
+    assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
+    assertThat(saved.json().<List<Object>>read("$.data.approvals")).isEmpty();
+    assertThat(
+            admin
+                .get("/api/v1/price-lists/" + plan)
+                .expect(200)
+                .read("$.data.items[0].price", Double.class))
+        .isEqualTo(100.0);
+  }
+
   // ------------------------------------------------------------------ QA-PRICE-1 branch prices
 
   @Test

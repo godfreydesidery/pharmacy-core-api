@@ -1060,3 +1060,26 @@ record SupplierDebitNoteRecorded(EventMetadata metadata, UUID debitNoteUid, Stri
   UUID branchUid, UUID supplierUid, BigDecimal net, BigDecimal vat, BigDecimal total) {}
 // SupplierActivity entries gain type DEBIT_NOTE; Totals.received counts receipts and debit notes.
 ```
+
+## QA-IMP-1 (5 Dec 2026): an import's approval, machine-readable
+
+No port changes; the import contract of delivery (`delivery.api.v1.imports`) and one problem member of `platform.approval`.
+
+```java
+// An import's approval_required (and approval_invalid) problem names the approval, in the members a single request's
+//   403 approval_required carries, plus the branch it is bound to (the import's own X-Branch-Id, null for none):
+record ImportApproval(String action, BigDecimal amount, String reference, UUID branchUid, boolean selfApproval) {}
+record ImportProblem(Integer row, String column, String reason, String message,
+  ImportApproval approval) {}                      // approval only on approval_required / approval_invalid, else absent
+record ImportReport(String kind, int rows, int creating, int updating, boolean saved, int problemCount,
+  List<ImportProblem> problems, List<ImportApproval> approvals) {}
+// approvals: what the import needs, ONE PER ACTION, in the order the rows meet them (the services approve an import
+//   once per action for the whole file: CatalogueService SCHEDULE_CHANGE, StockService LATE_OPENING_STOCK, a price
+//   list's DEEP_PROMOTION at the file's deepest percent), so the first row of an action names its reference and amount.
+//   The client asks POST /approvals for each (same action, amount, reference, branch) and sends the import again with
+//   X-Approval: one token per approval, comma-separated. Approvals.require keeps the binding strict: another action,
+//   reference, branch, person or a smaller amount is approval_invalid (nothing saved, the approval named again).
+//   An action the check could not foresee comes back from the import as a new approval_required: asked and sent again
+//   with the others (as a request needing two approvals does).
+// Approvals.require: 403 approval_invalid now carries selfApproval too, as approval_required does.
+```

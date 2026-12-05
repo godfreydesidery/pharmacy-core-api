@@ -7274,8 +7274,32 @@
         },
         "type" : "object"
       },
+      "ImportApproval" : {
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "number"
+          },
+          "branchUid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "selfApproval" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ImportProblem" : {
         "properties" : {
+          "approval" : {
+            "$ref" : "#/components/schemas/ImportApproval"
+          },
           "column" : {
             "type" : "string"
           },
@@ -7294,6 +7318,12 @@
       },
       "ImportReport" : {
         "properties" : {
+          "approvals" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ImportApproval"
+            },
+            "type" : "array"
+          },
           "creating" : {
             "format" : "int32",
             "type" : "integer"
