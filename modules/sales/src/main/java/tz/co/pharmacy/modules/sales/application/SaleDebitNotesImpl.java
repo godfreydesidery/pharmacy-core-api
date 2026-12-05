@@ -17,6 +17,7 @@ import tz.co.pharmacy.modules.sales.ports.outbound.SalesSettings;
 import tz.co.pharmacy.platform.bus.DomainEventPublisher;
 import tz.co.pharmacy.platform.kernel.Amounts;
 import tz.co.pharmacy.platform.kernel.Checks;
+import tz.co.pharmacy.platform.kernel.ExecutionContext;
 import tz.co.pharmacy.platform.kernel.Refusal;
 import tz.co.pharmacy.platform.kernel.TaxCategory;
 import tz.co.pharmacy.platform.persistence.DocumentNumbers;
@@ -55,10 +56,7 @@ class SaleDebitNotesImpl implements SaleDebitNotes {
   @Override
   @Transactional
   public DebitNoteView issue(UUID saleUid, BigDecimal net, String taxCategory, String reason) {
-    Sale sale =
-        sales
-            .findByUid(saleUid)
-            .orElseThrow(() -> Refusal.notFound("sale_not_found", "No such sale."));
+    Sale sale = visibleSale(saleUid);
     if (sale.getCustomerUid() == null) {
       throw Refusal.invalid(
           "debit_note_needs_customer",
@@ -115,7 +113,20 @@ class SaleDebitNotesImpl implements SaleDebitNotes {
   @Override
   @Transactional(readOnly = true)
   public List<DebitNoteView> ofSale(UUID saleUid) {
+    visibleSale(saleUid);
     return notes.findBySaleUidOrderByIdAsc(saleUid).stream().map(SaleDebitNotesImpl::view).toList();
+  }
+
+  /**
+   * The sale, if the caller may work at its branch. A sale of another branch is answered as not
+   * found, as {@code GET /sales/{uid}} answers it, so a manager of one branch neither charges nor
+   * reads another branch's customers (QA-FIN-4).
+   */
+  private Sale visibleSale(UUID saleUid) {
+    return sales
+        .findByUid(saleUid)
+        .filter(sale -> ExecutionContext.mayUseBranch(sale.getBranchUid()))
+        .orElseThrow(() -> Refusal.notFound("sale_not_found", "No such sale."));
   }
 
   @Override

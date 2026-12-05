@@ -55,8 +55,13 @@ public interface CatalogueService {
   boolean everControlled(UUID productUid);
 
   /**
-   * Sells every STANDARD product of the pharmacy at its new standard VAT rate (STD-2): the rate
-   * {@link ProductView#taxRatePercent()} shows and checkout charges. Returns how many changed.
+   * Sells every STANDARD product of the pharmacy at its standard VAT rate (STD-2): the rate {@link
+   * ProductView#taxRatePercent()} shows and checkout charges. Returns how many changed.
+   *
+   * <p>Applies the rate the pharmacy's settings hold when it runs, never a rate handed in: two
+   * quick rate changes are applied in the background and may finish in either order, so the one
+   * that runs last must still write the latest saved rate (QA-FIN-7). One pharmacy's runs take
+   * turns, under a transaction-scoped lock, and each reads the settings after it holds the lock.
    */
-  int applyStandardVatRate(java.math.BigDecimal ratePercent);
+  int applyStandardVatRate();
 }

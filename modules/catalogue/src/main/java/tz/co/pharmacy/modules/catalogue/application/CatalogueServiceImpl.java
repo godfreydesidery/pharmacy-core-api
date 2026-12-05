@@ -519,8 +519,18 @@ class CatalogueServiceImpl implements CatalogueService {
 
   @Override
   @Transactional
-  public int applyStandardVatRate(BigDecimal ratePercent) {
-    BigDecimal rate = Checks.percent(Checks.required(ratePercent, "ratePercent"), "ratePercent");
+  public int applyStandardVatRate() {
+    // One run at a time per pharmacy, and the rate read only once the lock is held: a run that
+    // waited sees the settings the later change committed, so the last run writes the latest rate
+    // whatever order the background work finishes in (QA-FIN-7).
+    entityManager
+        .createNativeQuery(
+            "select 1 from (select pg_advisory_xact_lock(hashtextextended("
+                + "'catalogue.standard-vat-rate:' || cast(:tenantUid as text), 0))) held")
+        .setParameter(
+            "tenantUid", tz.co.pharmacy.platform.persistence.TenantContext.requireTenant())
+        .getSingleResult();
+    BigDecimal rate = standardRate();
     // The version moves with the rate: a client holding the product's old ETag must read it again
     // before it changes it (STD-10).
     return entityManager

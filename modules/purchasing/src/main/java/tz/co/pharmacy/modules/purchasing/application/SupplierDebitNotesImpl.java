@@ -23,6 +23,7 @@ import tz.co.pharmacy.modules.purchasing.ports.outbound.PurchasingDirectory;
 import tz.co.pharmacy.platform.bus.DomainEventPublisher;
 import tz.co.pharmacy.platform.kernel.Amounts;
 import tz.co.pharmacy.platform.kernel.Checks;
+import tz.co.pharmacy.platform.kernel.ExecutionContext;
 import tz.co.pharmacy.platform.kernel.Refusal;
 import tz.co.pharmacy.platform.persistence.DocumentNumbers;
 
@@ -63,11 +64,7 @@ class SupplierDebitNotesImpl implements SupplierDebitNotes {
   @Transactional
   public SupplierDebitNoteView record(
       UUID goodsReceiptUid, BigDecimal net, BigDecimal vat, String reason, String reference) {
-    GoodsReceipt receipt =
-        receipts
-            .findByUid(goodsReceiptUid)
-            .orElseThrow(
-                () -> Refusal.notFound("goods_receipt_not_found", "No such goods receipt."));
+    GoodsReceipt receipt = visibleReceipt(goodsReceiptUid);
     String base = currencies.baseCurrency();
     if (receipt.getCurrency() != null && !receipt.getCurrency().equalsIgnoreCase(base)) {
       throw Refusal.invalid(
@@ -119,9 +116,22 @@ class SupplierDebitNotesImpl implements SupplierDebitNotes {
   @Override
   @Transactional(readOnly = true)
   public List<SupplierDebitNoteView> ofReceipt(UUID goodsReceiptUid) {
+    visibleReceipt(goodsReceiptUid);
     return notes.findByGoodsReceiptUidOrderByIdAsc(goodsReceiptUid).stream()
         .map(SupplierDebitNotesImpl::view)
         .toList();
+  }
+
+  /**
+   * The goods receipt, if the caller may work at its branch. Another branch's receipt is answered
+   * as not found, so a manager of one branch neither raises nor reads what another branch owes its
+   * suppliers (QA-FIN-4).
+   */
+  private GoodsReceipt visibleReceipt(UUID goodsReceiptUid) {
+    return receipts
+        .findByUid(goodsReceiptUid)
+        .filter(receipt -> ExecutionContext.mayUseBranch(receipt.getBranchUid()))
+        .orElseThrow(() -> Refusal.notFound("goods_receipt_not_found", "No such goods receipt."));
   }
 
   @Override
