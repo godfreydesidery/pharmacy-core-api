@@ -37,6 +37,8 @@ public class Voucher extends TenantEntity {
       String paidBy,
       UUID branchUid) {
     this.code = code;
+    // 0.001 would round to 0.00 (QA-API-3): refused, never rounded into another amount.
+    Amounts.requireMinorUnits(value, "value");
     this.initialValue = Amounts.money(value);
     this.balance = Amounts.money(value);
     this.expiresOn = expiresOn;
