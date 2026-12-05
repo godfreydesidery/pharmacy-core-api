@@ -131,11 +131,26 @@ class JobRunsTest extends IntegrationTest {
     invoke(context.getBean("eventResubmissionSchedule"), "resubmit");
     invoke(context.getBean("webhookRetrySchedule"), "retry");
 
-    Map<String, JobRuns.JobStatus> byJob =
-        jobRuns.statuses().stream()
-            .collect(java.util.stream.Collectors.toMap(JobRuns.JobStatus::job, s -> s));
-    for (String job :
-        List.of("subscription-lifecycle", "retention", "event-resubmission", "webhook-retries")) {
+    List<String> jobs =
+        List.of("subscription-lifecycle", "retention", "event-resubmission", "webhook-retries");
+    // The real schedule runs alongside the test: its own tick of a job may have started just
+    // before the test read the runs, so the newest run is still going (and the test's own call was
+    // skipped while that tick held the job). Wait for each job's newest run to finish (QA-TEST-2).
+    java.util.concurrent.atomic.AtomicReference<Map<String, JobRuns.JobStatus>> read =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    Api.eventually(
+        () -> {
+          read.set(
+              jobRuns.statuses().stream()
+                  .collect(java.util.stream.Collectors.toMap(JobRuns.JobStatus::job, s -> s)));
+          return jobs.stream()
+              .allMatch(
+                  job ->
+                      read.get().containsKey(job)
+                          && read.get().get(job).lastRun().finishedAt() != null);
+        });
+    Map<String, JobRuns.JobStatus> byJob = read.get();
+    for (String job : jobs) {
       assertThat(byJob).containsKey(job);
       assertThat(byJob.get(job).lastRun().finishedAt()).as(job).isNotNull();
       assertThat(byJob.get(job).lastRun().outcome()).as(job).isNotNull();
