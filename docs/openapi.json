@@ -13295,6 +13295,9 @@
           },
           "refundMethod" : {
             "type" : "string"
+          },
+          "refundReference" : {
+            "type" : "string"
           }
         },
         "type" : "object"

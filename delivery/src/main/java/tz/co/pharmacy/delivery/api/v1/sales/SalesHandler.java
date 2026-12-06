@@ -227,7 +227,8 @@ public class SalesHandler {
                 body.cashRefundMethod() == null || body.cashRefundMethod().isBlank()
                     ? null
                     : Checks.oneOf(
-                        PaymentMethod.class, body.cashRefundMethod(), "cashRefundMethod"))),
+                        PaymentMethod.class, body.cashRefundMethod(), "cashRefundMethod"),
+                body.refundReference())),
         "Sale return recorded");
   }
 
@@ -299,14 +300,19 @@ public class SalesHandler {
    * {@code refundCurrency}: a foreign currency the sale was tendered in; omitted for the base.
    * {@code cashRefundMethod}: how the refund's cash share is paid when the drawer cannot pay it
    * (MOBILE_MONEY, VOUCHER or ACCOUNT_CREDIT); omitted, in cash, refused with 422 {@code
-   * refund_exceeds_drawer} when more than the drawer holds (api#144).
+   * refund_exceeds_drawer} when more than the drawer holds (api#144). It is taken only after such a
+   * refusal: when the drawer can pay or none is kept, 422 {@code cash_refund_method_not_needed}
+   * (api#154). {@code refundReference}: with {@code cashRefundMethod} MOBILE_MONEY, the customer's
+   * phone number or the M-Pesa transaction code; required then (422 {@code
+   * refund_reference_required}).
    */
   public record ReturnRequest(
       String reason,
       String refundMethod,
       List<ReturnLineRequest> lines,
       String refundCurrency,
-      String cashRefundMethod) {}
+      String cashRefundMethod,
+      String refundReference) {}
 
   /**
    * {@code serialNumbers}: the units returned of a serial-tracked line; else the first sold. {@code
