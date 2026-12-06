@@ -141,11 +141,12 @@ class PricingServiceImpl implements PricingService {
     // A plan given to other customers (another type, customer or insurer) counts as new: its
     // approved prices were approved for someone else.
     // A plan out of its dates prices nothing and is left out of the checks (the owner's decision
-    // of 6 Dec 2026); one brought into its dates counts as switched on.
+    // of 6 Dec 2026); one brought into its dates counts as switched on. So does one on its start
+    // day that the start check has not judged yet (api#158): it priced nothing so far.
     LocalDate today = calendar.today();
     boolean wasActive =
         uid != null
-            && list.validOn(today)
+            && list.pricesOn(today)
             && java.util.Objects.equals(list.getCustomerType(), type)
             && java.util.Objects.equals(list.getCustomerUid(), c.customerUid())
             && java.util.Objects.equals(list.getPayerUid(), c.payerUid());

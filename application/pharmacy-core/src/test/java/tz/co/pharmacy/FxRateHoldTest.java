@@ -287,6 +287,27 @@ class FxRateHoldTest extends IntegrationTest {
     assertThat(latestUsd()).isEqualTo(4000.0);
   }
 
+  @Test
+  @DisplayName(
+      "api#153 (retest): a manager's rate recorded again at the same value, after a refresh"
+          + " changed the rate in use, is in use again")
+  void aRepeatedManualRateIsInUse() {
+    String manual =
+        "{\"base\":\"USD\",\"quote\":\"TZS\",\"rate\":2700,\"effectiveOn\":\"%s\"}"
+            .formatted(LocalDate.now(DAR));
+    feed("2560");
+    refresh(manager);
+    manager.post("/api/v1/fx/rates", manual).expect(201);
+    assertThat(latestUsd()).isEqualTo(2700.0);
+    // The provider's new rate of the day (within 20%) is in use…
+    feed("2500");
+    refresh(manager);
+    assertThat(latestUsd()).isEqualTo(2500.0);
+    // …until the manager records 2700 again: the same value, but the newest decision.
+    manager.post("/api/v1/fx/rates", manual).expect(201);
+    assertThat(latestUsd()).isEqualTo(2700.0);
+  }
+
   // ------------------------------------------------------------------ helpers
 
   private static void feed(String tzsPerUsd) {

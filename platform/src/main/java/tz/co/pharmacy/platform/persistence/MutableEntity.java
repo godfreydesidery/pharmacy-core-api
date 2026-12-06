@@ -23,6 +23,14 @@ public abstract class MutableEntity extends RecordedEntity {
 
   @Version private long version;
 
+  /**
+   * Marks the row changed now, by the current actor, even when no other column changes: it then
+   * counts as the latest change (a decision repeated at the same value, api#153).
+   */
+  protected void markChanged() {
+    recordUpdate();
+  }
+
   @PreUpdate
   void recordUpdate() {
     updatedAt = Clocks.now();

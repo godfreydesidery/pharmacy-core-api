@@ -45,4 +45,13 @@ public class ExchangeRate extends TenantEntity {
     }
     this.rate = rate;
   }
+
+  /**
+   * A manager's decision for the day (a manual rate, or an accepted held rate): always the newest
+   * change, even at the rate already stored, so it is the rate in use (api#153).
+   */
+  public void decide(BigDecimal rate) {
+    this.rate = rate;
+    markChanged();
+  }
 }

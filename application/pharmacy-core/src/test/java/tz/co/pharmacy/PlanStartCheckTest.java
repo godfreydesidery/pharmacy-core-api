@@ -169,6 +169,14 @@ class PlanStartCheckTest extends IntegrationTest {
                 .expect(200)
                 .string("$.data.defaultPlan.name"))
         .isEqualTo("Normal Sale");
+    // api#158: saving it unchanged in that window does not let it skip the check: its deep price
+    // is judged as for a plan switched on now, even for the owner.
+    Response resave =
+        tenantWide.put(
+            "/api/v1/price-lists/" + wholesale,
+            plan.formatted("Wholesale", "WHOLESALE", LocalDate.now(DAR), insulin, 55_000));
+    assertThat(resave.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
+    assertThat(startCheckOn(wholesale)).isEqualTo(LocalDate.now(DAR));
     Api.eventually(
         () -> {
           runJob();

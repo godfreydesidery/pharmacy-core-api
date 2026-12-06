@@ -207,7 +207,7 @@ class ExchangeRatesImpl implements ExchangeRates {
             .with("changePercent", change)
             .with("maxChangePercent", maxChangePercent);
       }
-      ExchangeRate saved = save(base, quote, normalised, on, MANUAL);
+      ExchangeRate saved = save(base, quote, normalised, on, MANUAL, true);
       Map<String, Object> details = new java.util.LinkedHashMap<>();
       details.put("pair", base + "/" + quote);
       details.put("previousRate", previous.get().stripTrailingZeros().toPlainString());
@@ -223,7 +223,7 @@ class ExchangeRatesImpl implements ExchangeRates {
       clearSettledByManual(base, quote);
       return view(saved);
     }
-    ExchangeRate saved = save(base, quote, normalised, on, MANUAL);
+    ExchangeRate saved = save(base, quote, normalised, on, MANUAL, true);
     clearSettledByManual(base, quote);
     return view(saved);
   }
@@ -300,7 +300,7 @@ class ExchangeRatesImpl implements ExchangeRates {
       }
       // Back within the limit of the rate in use: the held rate is moot.
       held.ifPresent(pending -> clear(pending, rate, provider.name()));
-      saved.add(view(save(quote, base, rate, today, provider.name())));
+      saved.add(view(save(quote, base, rate, today, provider.name(), false)));
     }
     return saved;
   }
@@ -401,7 +401,7 @@ class ExchangeRatesImpl implements ExchangeRates {
         previous(held.getBase(), held.getQuote(), today).orElse(held.getPreviousRate());
     // Used from the day it is accepted: documents of the days it waited keep the old rate.
     ExchangeRate saved =
-        save(held.getBase(), held.getQuote(), held.getRate(), today, held.getSource());
+        save(held.getBase(), held.getQuote(), held.getRate(), today, held.getSource(), true);
     settle(held, PendingRate.ACCEPTED);
     Map<String, Object> details = new java.util.LinkedHashMap<>();
     details.put("pair", held.getBase() + "/" + held.getQuote());
@@ -487,13 +487,21 @@ class ExchangeRatesImpl implements ExchangeRates {
         .findFirst();
   }
 
+  /**
+   * Stores the source's rate of the day. A {@code decision} (a manual rate, an accepted held rate)
+   * always counts as the newest change; a refresh bringing the same rate changes nothing.
+   */
   private ExchangeRate save(
-      String base, String quote, BigDecimal rate, LocalDate on, String source) {
+      String base, String quote, BigDecimal rate, LocalDate on, String source, boolean decision) {
     return rates
         .findByBaseAndQuoteAndEffectiveOnAndSource(base, quote, on, source)
         .map(
             existing -> {
-              existing.replaceRate(rate);
+              if (decision) {
+                existing.decide(rate);
+              } else {
+                existing.replaceRate(rate);
+              }
               return existing;
             })
         .orElseGet(() -> rates.save(new ExchangeRate(base, quote, rate, on, source)));
