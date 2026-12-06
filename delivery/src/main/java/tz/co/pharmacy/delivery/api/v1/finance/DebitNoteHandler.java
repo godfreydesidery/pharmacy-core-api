@@ -45,7 +45,13 @@ public class DebitNoteHandler {
     this.accounts = accounts;
   }
 
-  /** A debit note on a sale, charged to its customer's account in the same transaction. */
+  /**
+   * A debit note on a sale, charged to its customer's account in the same transaction. The owner's
+   * decision of 6 Dec 2026 (QA-FIN-8): the note must fit the customer's credit limit (422
+   * credit_limit_exceeded or account_on_hold, as an account sale), is refused on a sale returned in
+   * full, and above the approval limit needs a manager (403 approval_required, DEBIT_NOTE). The
+   * credit limit is checked first, so a manager is not asked to approve a note that cannot go on.
+   */
   @PostMapping("/sales/{saleUid}/debit-notes")
   @ResponseStatus(HttpStatus.CREATED)
   @Access(scope = AccessScope.TENANT, permission = Permissions.FINANCE_MANAGE)
@@ -54,6 +60,14 @@ public class DebitNoteHandler {
       @PathVariable UUID saleUid, @RequestBody SaleDebitNoteRequest body) {
     if (body == null) {
       throw Refusal.malformed("An amount and a reason are required.");
+    }
+    SaleDebitNotes.DebitNoteQuote quote =
+        sales.quote(saleUid, body.netAmount(), body.taxCategory());
+    try {
+      accounts.checkCredit(quote.customerUid(), quote.total());
+    } catch (Refusal refusal) {
+      // The limit is about the note's amount here, not a sale's payments.
+      throw "payments".equals(refusal.field()) ? refusal.about("netAmount") : refusal;
     }
     DebitNoteView note = sales.issue(saleUid, body.netAmount(), body.taxCategory(), body.reason());
     accounts.charge(note.customerUid(), note.saleUid(), note.number(), note.total(), null);

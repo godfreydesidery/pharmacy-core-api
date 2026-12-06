@@ -403,7 +403,9 @@ class OwnerDecisionsTest extends IntegrationTest {
     opening(lotion, "H", LocalDate.now(DAR).plusYears(2).toString(), 10, 200);
     String customer =
         admin
-            .post("/api/v1/customers", "{\"name\":\"Asha Juma\",\"phone\":\"+255700000222\"}")
+            .post(
+                "/api/v1/customers",
+                "{\"name\":\"Asha Juma\",\"phone\":\"+255700000222\",\"creditLimit\":100000}")
             .expect(201)
             .string("$.data.uid");
     String sale = sell(lines(lotion, 1), 1180, customer).string("$.data.uid");
@@ -478,7 +480,9 @@ class OwnerDecisionsTest extends IntegrationTest {
     opening(lotion, "F", LocalDate.now(DAR).plusYears(2).toString(), 10, 200);
     String customer =
         admin
-            .post("/api/v1/customers", "{\"name\":\"Rehema Ali\",\"phone\":\"+255700000333\"}")
+            .post(
+                "/api/v1/customers",
+                "{\"name\":\"Rehema Ali\",\"phone\":\"+255700000333\",\"creditLimit\":100000}")
             .expect(201)
             .string("$.data.uid");
     String sale = sell(lines(lotion, 1), 1180, customer).string("$.data.uid");
