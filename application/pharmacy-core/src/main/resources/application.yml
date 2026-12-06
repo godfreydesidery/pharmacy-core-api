@@ -88,7 +88,7 @@ pharmacy:
     # info.version in the OpenAPI document and in /actuator/info. The major version is the one in
     # the path (/api/v1); the minor goes up with each additive change to the contract (new routes,
     # members, headers), the patch with fixes that change no contract. Breaking changes need /api/v2.
-    version: 1.13.0
+    version: 1.13.1
   audit:
     # OPS-18: the nightly audit-partitions job moves entries trapped in the default partition into
     # their months itself (audit.repair_default_partition()); off, it alerts and the runbook says
