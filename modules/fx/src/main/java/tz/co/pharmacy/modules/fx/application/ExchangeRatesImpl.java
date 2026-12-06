@@ -181,6 +181,32 @@ class ExchangeRatesImpl implements ExchangeRates {
     if (base.equals(quote)) {
       throw Refusal.invalid("same_currency", "base and quote must differ.", "quote");
     }
+    String home = tenant.baseCurrency();
+    if (base.equals(home)) {
+      // QA-FX-6 (api#159): a rate against the pharmacy's currency is kept one way only, foreign →
+      // home, the way the refresh, the web and every conversion use it. An opposite row would be a
+      // second truth for the pair that the lookup cannot order against the first.
+      throw Refusal.invalid(
+              "rate_direction",
+              "Record rates against "
+                  + home
+                  + " as "
+                  + quote
+                  + "/"
+                  + home
+                  + " ("
+                  + home
+                  + " per 1 "
+                  + quote
+                  + "), not "
+                  + home
+                  + "/"
+                  + quote
+                  + ".",
+              "base")
+          .with("expectedBase", quote)
+          .with("expectedQuote", home);
+    }
     BigDecimal rate = Checks.required(command.rate(), "rate");
     if (rate.signum() <= 0) {
       throw Refusal.invalid("invalid_rate", "rate must be more than zero.", "rate");
