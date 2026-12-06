@@ -644,7 +644,10 @@ class SaleServiceImpl implements SaleService {
     String reason = Checks.text(command.reason(), "reason", 500);
     PaymentMethod requested = command.refundMethod();
     List<ReturnLineCommand> lineCommands = Checks.notEmpty(command.lines(), "lines");
-    shifts.requireOpenShift();
+    PaymentMethod insteadOfCash =
+        cashRefundMethod(sale, command.cashRefundMethod(), command.refundCurrency());
+    // A refund may weigh the drawer's cash: its shift is locked for the whole transaction.
+    shifts.requireOpenShift(true);
     List<SaleReturn> earlier = returns.findBySaleUidOrderByIdAsc(sale.getUid());
     java.util.Map<UUID, String> classesNow = classesNow(sale);
 
@@ -711,21 +714,43 @@ class SaleServiceImpl implements SaleService {
           disposition(line, lineCommand.disposition(), field + ".disposition", classesNow));
       saleReturn.addLine(returnLine);
     }
-    List<RefundSplit.Share> shares = splitRefund(sale, earlier, saleReturn.getRefundTotal());
-    saleReturn.refundedBy(
-        shares.stream()
-            .map(
-                share ->
-                    new SaleReturnRefund(
-                        share.tender().method(), share.amount(), share.tender().reference()))
-            .toList(),
-        headline(requested, shares));
+    List<RefundSplit.Share> owed = splitRefund(sale, earlier, saleReturn.getRefundTotal());
+    // api#144: the cash share the till pays another way, when the cashier chose one.
+    List<SaleReturnRefund> refunds = new ArrayList<>();
+    List<RefundSplit.Share> shares = new ArrayList<>();
+    String voucherCode = null;
+    for (RefundSplit.Share share : owed) {
+      if (share.tender().method() == PaymentMethod.CASH && insteadOfCash != null) {
+        String reference = null;
+        if (insteadOfCash == PaymentMethod.VOUCHER) {
+          voucherCode = vouchers.issueForRefund(share.amount(), sale.getCustomerName()).getCode();
+          reference = voucherCode;
+        }
+        refunds.add(
+            new SaleReturnRefund(insteadOfCash, share.amount(), reference, PaymentMethod.CASH));
+        shares.add(
+            new RefundSplit.Share(
+                new RefundSplit.Tender(insteadOfCash, reference), share.amount()));
+      } else {
+        refunds.add(
+            new SaleReturnRefund(
+                share.tender().method(), share.amount(), share.tender().reference()));
+        shares.add(share);
+      }
+    }
+    PaymentMethod shown =
+        insteadOfCash != null && requested == PaymentMethod.CASH ? insteadOfCash : requested;
+    saleReturn.refundedBy(refunds, headline(shown, shares));
     refundInForeignCurrency(sale, saleReturn, command.refundCurrency(), shares);
-    requireAllowedRefundMethod(sale, requested);
+    requireAllowedRefundMethod(sale, shown, insteadOfCash);
+    requireDrawerCash(sale, saleReturn);
     requireApproval(sale, saleReturn.getRefundTotal());
-    for (RefundSplit.Share share : shares) {
-      if (share.tender().method() == PaymentMethod.VOUCHER && share.tender().reference() != null) {
-        vouchers.creditBack(share.tender().reference(), share.amount());
+    for (SaleReturnRefund refund : saleReturn.getRefunds()) {
+      if (refund.getMethod() == PaymentMethod.VOUCHER
+          && refund.getInsteadOf() == null
+          && refund.getReference() != null) {
+        // api#148 follow-up: the line names the voucher credited (a lost one's replacement).
+        refund.creditedTo(vouchers.creditBack(refund.getReference(), refund.getAmount()));
       }
     }
     sale.refreshReturnStatus();
@@ -770,7 +795,107 @@ class SaleServiceImpl implements SaleService {
                             new SaleReturned.Refund(refund.getMethod().name(), refund.getAmount()))
                     .toList(),
                 heldCost(saved)));
-    return returnView(saved);
+    return returnView(saved).withVoucherCode(voucherCode);
+  }
+
+  /** The ways the till may pay a refund's cash share instead of cash (api#144). */
+  private static final Set<PaymentMethod> INSTEAD_OF_CASH =
+      java.util.EnumSet.of(
+          PaymentMethod.MOBILE_MONEY, PaymentMethod.VOUCHER, PaymentMethod.ACCOUNT_CREDIT);
+
+  /**
+   * The way the cashier chose to pay the refund's cash share instead of cash, or null for cash:
+   * MOBILE_MONEY, VOUCHER or ACCOUNT_CREDIT (CREDIT means it too), the last for a customer's sale
+   * only; never with a foreign refund currency (that refund is foreign cash). 422 {@code
+   * cash_refund_method_not_allowed} otherwise.
+   */
+  private PaymentMethod cashRefundMethod(Sale sale, PaymentMethod asked, String refundCurrency) {
+    if (asked == null || asked == PaymentMethod.CASH) {
+      return null;
+    }
+    PaymentMethod method = asked == PaymentMethod.CREDIT ? PaymentMethod.ACCOUNT_CREDIT : asked;
+    if (!INSTEAD_OF_CASH.contains(method)) {
+      throw Refusal.invalid(
+              "cash_refund_method_not_allowed",
+              "Instead of cash, a refund is paid by mobile money, a voucher or the customer's"
+                  + " account.",
+              "cashRefundMethod")
+          .with("method", asked);
+    }
+    if (method == PaymentMethod.ACCOUNT_CREDIT && sale.getCustomerUid() == null) {
+      throw Refusal.invalid(
+              "cash_refund_method_not_allowed",
+              "The sale names no customer, so there is no account to refund to. Refund by mobile"
+                  + " money or a voucher.",
+              "cashRefundMethod")
+          .with("method", asked);
+    }
+    if (refundCurrency != null
+        && !refundCurrency.isBlank()
+        && !refundCurrency.trim().equalsIgnoreCase(currencies.baseCurrency())) {
+      throw Refusal.invalid(
+              "cash_refund_method_not_allowed",
+              "A refund in "
+                  + refundCurrency.trim().toUpperCase()
+                  + " is paid in that currency's cash; to pay it another way, refund in "
+                  + currencies.baseCurrency()
+                  + ".",
+              "cashRefundMethod")
+          .with("method", asked);
+    }
+    return method;
+  }
+
+  /**
+   * The owner's decision of 6 Dec 2026 (api#144): a return's cash (its CASH share, plus a foreign
+   * cash refund's exchange difference) is paid from the drawer it counts against, which must hold
+   * it: more than the drawer's expected cash now is refused, 422 {@code refund_exceeds_drawer} on
+   * {@code cashRefundMethod}, with {@code available} (what the drawer holds, never below zero),
+   * {@code cashRefund} and {@code alternatives} (the ways it may be paid instead). The cashier then
+   * pays it by mobile money, a voucher or the customer's account. With no drawer kept (no open
+   * shift at the branch the refund could count against) there is nothing to weigh, and it goes
+   * ahead.
+   */
+  private void requireDrawerCash(Sale sale, SaleReturn saleReturn) {
+    BigDecimal cash =
+        saleReturn.getRefunds().stream()
+            .filter(refund -> refund.getMethod() == PaymentMethod.CASH)
+            .map(SaleReturnRefund::getAmount)
+            .reduce(Amounts.ZERO, BigDecimal::add);
+    if (cash.signum() > 0 && saleReturn.getRefundMethod() == PaymentMethod.CASH) {
+      cash = cash.add(saleReturn.getFxDifference());
+    }
+    BigDecimal paidOut = Amounts.money(cash);
+    if (paidOut.signum() <= 0) {
+      return;
+    }
+    shifts
+        .drawerFor(sale.getCreatedByUid())
+        .filter(drawer -> paidOut.compareTo(drawer.cash()) > 0)
+        .ifPresent(
+            drawer -> {
+              String base = currencies.baseCurrency();
+              BigDecimal available = Amounts.money(drawer.cash().max(BigDecimal.ZERO));
+              List<String> alternatives = new ArrayList<>(List.of("MOBILE_MONEY", "VOUCHER"));
+              if (sale.getCustomerUid() != null) {
+                alternatives.add("ACCOUNT_CREDIT");
+              }
+              throw Refusal.invalid(
+                      "refund_exceeds_drawer",
+                      "The drawer holds "
+                          + Amounts.display(base, available)
+                          + " in cash, less than the "
+                          + Amounts.display(base, paidOut)
+                          + " cash refund. Refund by mobile money, a voucher"
+                          + (sale.getCustomerUid() != null ? " or the customer's account" : "")
+                          + " instead.",
+                      "cashRefundMethod")
+                  .with("available", available)
+                  .with("cashRefund", paidOut)
+                  .with("shiftUid", drawer.shift().getUid())
+                  .with("cashierName", drawer.shift().getCashierName())
+                  .with("alternatives", alternatives);
+            });
   }
 
   /** The cost of the units the return holds in quarantine, out of stock until released. */
@@ -960,8 +1085,10 @@ class SaleServiceImpl implements SaleService {
             new RefundSplit.Tender(r.getRefundMethod(), null), r.getRefundTotal(), BigDecimal::add);
       }
       for (SaleReturnRefund share : r.getRefunds()) {
+        // Counted against the tender it was owed to: a cash share paid another way (api#144) is
+        // still the cash tender's, a voucher share credited to a replacement the lost voucher's.
         before.merge(
-            new RefundSplit.Tender(share.getMethod(), share.getReference()),
+            new RefundSplit.Tender(share.owedMethod(), share.owedReference()),
             share.getAmount(),
             BigDecimal::add);
       }
@@ -992,10 +1119,18 @@ class SaleServiceImpl implements SaleService {
    * share comes off the claim; it is not the patient's money), the customer's account (CREDIT or
    * ACCOUNT_CREDIT) only for a customer's sale paid partly on or from it, a voucher only for a sale
    * paid by voucher, and cash, mobile money, card, bank transfer or cheque only when the sale was
-   * paid so. 422 refund_method_not_allowed otherwise.
+   * paid so; or the way the cashier chose to pay the cash share instead of cash ({@code
+   * insteadOfCash}). 422 refund_method_not_allowed otherwise.
    */
-  private static void requireAllowedRefundMethod(Sale sale, PaymentMethod requested) {
+  private static void requireAllowedRefundMethod(
+      Sale sale, PaymentMethod requested, PaymentMethod insteadOfCash) {
     if (requested == null) {
+      return;
+    }
+    if (insteadOfCash != null
+        && (requested == insteadOfCash
+            || (insteadOfCash == PaymentMethod.ACCOUNT_CREDIT
+                && requested == PaymentMethod.CREDIT))) {
       return;
     }
     Set<PaymentMethod> paid = java.util.EnumSet.noneOf(PaymentMethod.class);
@@ -1292,10 +1427,16 @@ class SaleServiceImpl implements SaleService {
                         new SaleRefundView(
                             r.getMethod(),
                             r.getAmount(),
-                            shownReference(r.getMethod(), r.getReference())))
+                            shownReference(r.getMethod(), r.getReference()),
+                            r.getInsteadOf(),
+                            r.getOriginalReference() == null
+                                ? null
+                                : tz.co.pharmacy.modules.sales.events.VoucherIssued.masked(
+                                    r.getOriginalReference())))
                 .toList(),
         saleReturn.getFiscalStatus(),
-        saleReturn.getFiscalReference());
+        saleReturn.getFiscalReference(),
+        null);
   }
 
   @Override

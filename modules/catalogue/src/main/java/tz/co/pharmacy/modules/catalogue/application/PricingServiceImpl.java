@@ -141,11 +141,12 @@ class PricingServiceImpl implements PricingService {
     // A plan given to other customers (another type, customer or insurer) counts as new: its
     // approved prices were approved for someone else.
     // A plan out of its dates prices nothing and is left out of the checks (the owner's decision
-    // of 6 Dec 2026); one brought into its dates counts as switched on.
+    // of 6 Dec 2026); one brought into its dates counts as switched on. So does one on its start
+    // day that the start check has not judged yet (api#158): it priced nothing so far.
     LocalDate today = calendar.today();
     boolean wasActive =
         uid != null
-            && list.validOn(today)
+            && list.pricesOn(today)
             && java.util.Objects.equals(list.getCustomerType(), type)
             && java.util.Objects.equals(list.getCustomerUid(), c.customerUid())
             && java.util.Objects.equals(list.getPayerUid(), c.payerUid());
@@ -180,6 +181,9 @@ class PricingServiceImpl implements PricingService {
         c.validTo(),
         active);
     list.forPayer(c.payerUid(), c.payerName());
+    // The owner's decision of 6 Dec 2026: a save that passes the deep-price check releases a held
+    // plan; one that leaves the plan to start later has its start checked then (PlanHoldsImpl).
+    list.saved(PlanStarts.toCheck(priced, active, c.validFrom(), today));
     Map<String, BigDecimal> before = new HashMap<>();
     list.getItems()
         .forEach(i -> before.put(i.getProductUid() + ":" + i.getMinQuantity(), i.getPrice()));
@@ -328,7 +332,7 @@ class PricingServiceImpl implements PricingService {
           null,
           at,
           price,
-          product.getCostPrice(),
+          deep.cost(productUid, product.getCostPrice()),
           "price");
     }
     existing.ifPresentOrElse(
@@ -475,7 +479,7 @@ class PricingServiceImpl implements PricingService {
           .forEach(b -> branch.put(b.getProductUid(), b.getPrice()));
     }
     Optional<PriceList> list =
-        plan == null
+        plan == null || PlanStarts.held(lists, plan.planUid(), day)
             ? listFor(customerUid, customerType, day)
             : plan.planUid() == null ? Optional.empty() : Optional.of(chosen(plan.planUid(), day));
     // PERF-11: only these products' prices in the plan, never the whole plan.
@@ -580,7 +584,7 @@ class PricingServiceImpl implements PricingService {
   private PriceList chosen(UUID planUid, LocalDate day) {
     return lists
         .planByUid(planUid)
-        .filter(l -> l.validOn(day))
+        .filter(l -> l.pricesOn(day))
         .orElseThrow(
             () ->
                 Refusal.invalid(
@@ -610,7 +614,8 @@ class PricingServiceImpl implements PricingService {
         "NORMAL".equalsIgnoreCase(requested.trim())
             ? null
             : tz.co.pharmacy.platform.kernel.Uids.parse(requested.trim(), "pricePlan");
-    if (java.util.Objects.equals(wanted, own.uid())) {
+    if (java.util.Objects.equals(wanted, own.uid()) || PlanStarts.held(lists, wanted, day)) {
+      // A held plan prices nothing: the sale takes the prices it would without it.
       return new ResolvedPlan(ownChoice, own, own);
     }
     if (!tz.co.pharmacy.platform.kernel.ExecutionContext.permits(CHANGE_PLAN_PERMISSION)) {
@@ -628,7 +633,7 @@ class PricingServiceImpl implements PricingService {
     if (payerUid != null) {
       Optional<PriceList> insurer =
           lists.plansOfPayer(payerUid).stream()
-              .filter(l -> l.validOn(day))
+              .filter(l -> l.pricesOn(day))
               .max(Comparator.comparing(PriceList::getCreatedAt));
       if (insurer.isPresent()) {
         return planView(insurer.get());
@@ -760,8 +765,11 @@ class PricingServiceImpl implements PricingService {
                   .toList()),
           true);
     }
+    // Null values allowed: a medicine without a catalogue cost may still have a received one.
+    Map<UUID, BigDecimal> catalogueCosts = new HashMap<>();
+    byUid.forEach((uid, p) -> catalogueCosts.put(uid, p.getCostPrice()));
+    Map<UUID, BigDecimal> costs = deep.costs(catalogueCosts);
     for (BulkLine l : lines) {
-      Product p = byUid.get(l.productUid());
       DeepPrices.warnBelowCost(
           l.productUid(),
           l.name(),
@@ -769,7 +777,7 @@ class PricingServiceImpl implements PricingService {
           list == null ? null : list.getName(),
           null,
           l.newPrice(),
-          p == null ? null : p.getCostPrice(),
+          costs.get(l.productUid()),
           null);
     }
     Map<UUID, BigDecimal> newPrices = new HashMap<>();
@@ -912,7 +920,7 @@ class PricingServiceImpl implements PricingService {
             null,
             null,
             price,
-            product.getCostPrice(),
+            deep.cost(productUid, product.getCostPrice()),
             "price");
       }
       product.reprice(Amounts.money(price));
@@ -962,7 +970,7 @@ class PricingServiceImpl implements PricingService {
             list.getName(),
             null,
             price,
-            product.getCostPrice(),
+            deep.cost(productUid, product.getCostPrice()),
             "price");
       }
       List<PriceListItem> replacement = new ArrayList<>();
@@ -1018,6 +1026,8 @@ class PricingServiceImpl implements PricingService {
             null,
             null,
             medicines,
+            null,
+            null,
             null));
     Map<Long, long[]> counts = counts();
     for (PriceList l : lists.plansByName()) {
@@ -1035,7 +1045,9 @@ class PricingServiceImpl implements PricingService {
               l.getValidFrom(),
               l.getValidTo(),
               counts.getOrDefault(l.getId(), new long[2])[1],
-              l.getVersion()));
+              l.getVersion(),
+              l.getHeldAt(),
+              l.getHeldReason()));
     }
     return cards;
   }
@@ -1184,7 +1196,7 @@ class PricingServiceImpl implements PricingService {
     if (customerUid != null) {
       Optional<PriceList> own =
           lists.plansOfCustomer(customerUid).stream()
-              .filter(l -> l.validOn(day))
+              .filter(l -> l.pricesOn(day))
               .max(Comparator.comparing(PriceList::getCreatedAt));
       if (own.isPresent()) {
         return own;
@@ -1194,7 +1206,7 @@ class PricingServiceImpl implements PricingService {
       return Optional.empty();
     }
     return lists.plansOfType(customerType).stream()
-        .filter(l -> l.validOn(day))
+        .filter(l -> l.pricesOn(day))
         .max(Comparator.comparing(PriceList::getCreatedAt));
   }
 
@@ -1316,6 +1328,10 @@ class PricingServiceImpl implements PricingService {
                 changed.stream().map(n -> items.get(n).getProductUid()).distinct().toList())
             .stream()
             .collect(Collectors.toMap(Product::getUid, Function.identity()));
+    // Null values allowed: a medicine without a catalogue cost may still have a received one.
+    Map<UUID, BigDecimal> catalogueCosts = new HashMap<>();
+    byUid.forEach((uid, p) -> catalogueCosts.put(uid, p.getCostPrice()));
+    Map<UUID, BigDecimal> costs = deep.costs(catalogueCosts);
     for (int n : changed) {
       PriceListItem i = items.get(n);
       Product product = byUid.get(i.getProductUid());
@@ -1327,7 +1343,7 @@ class PricingServiceImpl implements PricingService {
             plan,
             null,
             i.getPrice(),
-            product.getCostPrice(),
+            costs.get(product.getUid()),
             "items[" + n + "].price");
       }
     }
@@ -1358,7 +1374,9 @@ class PricingServiceImpl implements PricingService {
         l.getPayerUid(),
         l.getPayerName(),
         (int) itemCount,
-        l.getVersion());
+        l.getVersion(),
+        l.getHeldAt(),
+        l.getHeldReason());
   }
 
   private static PriceListView view(PriceList l, Map<UUID, String> names) {
@@ -1384,7 +1402,9 @@ class PricingServiceImpl implements PricingService {
         l.getPayerUid(),
         l.getPayerName(),
         l.getItems().size(),
-        l.getVersion());
+        l.getVersion(),
+        l.getHeldAt(),
+        l.getHeldReason());
   }
 
   private static PromotionView view(

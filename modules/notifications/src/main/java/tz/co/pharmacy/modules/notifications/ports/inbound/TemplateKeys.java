@@ -48,6 +48,18 @@ public final class TemplateKeys {
    */
   public static final String SENSITIVE_DIGEST = "tenant.sensitive_digest";
 
+  /**
+   * In-app and by email, to the managers who may accept it: the automatic refresh held an exchange
+   * rate more than the allowed change from the rate in use (owner's decision of 6 Dec 2026).
+   */
+  public static final String FX_RATE_HELD = "tenant.fx_rate_held";
+
+  /**
+   * In-app and by email, to the managers, once per plan start: a pricing plan was held on its first
+   * day, its deep prices waiting for a manager's approval (the owner's decision of 6 Dec 2026).
+   */
+  public static final String PRICE_PLAN_HELD = "catalogue.price_plan_held";
+
   public static final List<String> ALL =
       List.of(
           STOCK_LOW,
@@ -77,7 +89,9 @@ public final class TemplateKeys {
           SUBSCRIPTION_DUE,
           SUBSCRIPTION_PAST_DUE,
           SMS_CAP_REACHED,
-          SENSITIVE_DIGEST);
+          SENSITIVE_DIGEST,
+          FX_RATE_HELD,
+          PRICE_PLAN_HELD);
 
   /** Preference categories; {@code access} messages are always sent. */
   public static final List<String> CATEGORIES =
@@ -89,14 +103,15 @@ public final class TemplateKeys {
   public static String category(String key) {
     return switch (key) {
       case STOCK_LOW, STOCK_EXPIRING -> "stock";
-      case SALE_RECEIPT -> "sales";
+      case SALE_RECEIPT, PRICE_PLAN_HELD -> "sales";
       case DAILY_SUMMARY -> "reports";
       case CUSTOMER_OVERDUE -> "customers";
       case TENANT_WELCOME,
           SUBSCRIPTION_DUE,
           SUBSCRIPTION_PAST_DUE,
           SMS_CAP_REACHED,
-          SENSITIVE_DIGEST ->
+          SENSITIVE_DIGEST,
+          FX_RATE_HELD ->
           "tenant";
       default -> "access";
     };

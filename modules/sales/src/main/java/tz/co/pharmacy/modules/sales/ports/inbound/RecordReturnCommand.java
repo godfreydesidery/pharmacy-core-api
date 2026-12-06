@@ -11,16 +11,34 @@ import java.util.UUID;
  * refundMethod} is optional: when given it must be a way the sale was paid other than INSURANCE
  * (CREDIT and ACCOUNT_CREDIT both mean the customer's account), else 422 {@code
  * refund_method_not_allowed}.
+ *
+ * <p>{@code cashRefundMethod} (owner's decision of 6 Dec 2026, api#144): how the refund's cash
+ * share is paid when not in cash, because the drawer cannot pay it: MOBILE_MONEY, VOUCHER (a new
+ * voucher holding the share; its code comes back once, as {@code voucherCode}) or ACCOUNT_CREDIT
+ * (the customer's account, for a customer's sale). Null pays the cash share in cash; a cash share
+ * more than the drawer holds is then refused (422 {@code refund_exceeds_drawer}). Other values, or
+ * ACCOUNT_CREDIT without a customer, or a foreign {@code refundCurrency}: 422 {@code
+ * cash_refund_method_not_allowed}. Ignored when the refund has no cash share.
  */
 public record RecordReturnCommand(
     UUID saleUid,
     String reason,
     PaymentMethod refundMethod,
     List<ReturnLineCommand> lines,
-    String refundCurrency) {
+    String refundCurrency,
+    PaymentMethod cashRefundMethod) {
 
   public RecordReturnCommand(
       UUID saleUid, String reason, PaymentMethod refundMethod, List<ReturnLineCommand> lines) {
-    this(saleUid, reason, refundMethod, lines, null);
+    this(saleUid, reason, refundMethod, lines, null, null);
+  }
+
+  public RecordReturnCommand(
+      UUID saleUid,
+      String reason,
+      PaymentMethod refundMethod,
+      List<ReturnLineCommand> lines,
+      String refundCurrency) {
+    this(saleUid, reason, refundMethod, lines, refundCurrency, null);
   }
 }

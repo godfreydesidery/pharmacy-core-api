@@ -38,6 +38,12 @@ public class Voucher extends TenantEntity {
   /** What {@link #paidBy} says of a reissued voucher: no money came in for it. */
   public static final String REISSUED = "REISSUE";
 
+  /**
+   * What {@link #paidBy} says of a voucher issued for a return's cash share the drawer could not
+   * pay (api#144): no money came in for it; the return booked its value.
+   */
+  public static final String REFUND = "REFUND";
+
   public Voucher(
       String code,
       BigDecimal value,

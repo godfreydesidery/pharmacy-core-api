@@ -3,6 +3,7 @@ package tz.co.pharmacy.modules.fx.ports.inbound;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import tz.co.pharmacy.platform.kernel.Page;
 import tz.co.pharmacy.platform.kernel.PageQuery;
 
@@ -52,8 +53,32 @@ public interface ExchangeRates {
 
   /**
    * Pulls today's rates of every accepted currency against the tenant's base from the rate
-   * provider, stored as {@code foreign → base}; empty when no provider is configured. A provider
-   * rate more than the allowed change from the last one is skipped (logged), not stored.
+   * provider, stored as {@code foreign → base}; empty when no provider is configured. Returns the
+   * rates stored and used.
+   *
+   * <p>A provider rate more than the allowed change from the rate in use is held, not used (owner's
+   * decision of 6 Dec 2026): the old rate stays in use, the new one is kept as the pair's pending
+   * rate (audited EXCHANGE_RATE_HELD) and the managers are told (event {@code fx.rate_held}). A
+   * later refresh within the allowed change of the rate in use clears the pending rate (CLEARED,
+   * audited EXCHANGE_RATE_HOLD_CLEARED) and is used; one still past it replaces the pending rate
+   * (REPLACED). A manual rate within the allowed change of a pending rate clears it too.
    */
   List<RateView> refresh();
+
+  /** The held rates waiting for a manager, newest first. */
+  List<PendingRateView> pending();
+
+  /**
+   * A manager accepts a held rate: it is recorded as the pair's rate from today, with the
+   * provider's source, and used from now on; audited EXCHANGE_RATE_ACCEPTED (old and new rate). 404
+   * pending_rate_not_found; 409 pending_rate_settled (member {@code outcome}: ACCEPTED, REJECTED,
+   * CLEARED or REPLACED) when it was already accepted, rejected, cleared or replaced.
+   */
+  RateView accept(UUID pendingUid);
+
+  /**
+   * A manager rejects a held rate: it is never used and the old rate stays; audited
+   * EXCHANGE_RATE_REJECTED. Refuses as {@link #accept(UUID)}.
+   */
+  PendingRateView reject(UUID pendingUid);
 }

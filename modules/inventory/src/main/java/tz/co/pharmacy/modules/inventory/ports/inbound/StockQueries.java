@@ -43,6 +43,13 @@ public interface StockQueries {
   /** Units of the product the tenant holds: at any branch (expired too) or in transit. */
   long unitsHeld(UUID productUid);
 
+  /**
+   * Per product of these: the unit cost its latest goods receipt left its batch at, above 0, at any
+   * branch. A product never received (opening stock only), or received only at no cost, is left
+   * out.
+   */
+  Map<UUID, java.math.BigDecimal> latestReceiptCosts(Collection<UUID> productUids);
+
   /** The current branch's units of a SERIAL product, by serial number; status null for all. */
   List<SerialUnitView> serials(UUID productUid, SerialStatus status);
 

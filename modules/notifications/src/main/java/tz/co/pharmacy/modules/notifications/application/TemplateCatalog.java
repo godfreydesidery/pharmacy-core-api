@@ -518,6 +518,57 @@ final class TemplateCatalog {
                 "• 10:12 Return SRN-HQ-000004 12000.00 (amina@afya.co.tz)\n"
                     + "• 10:11 Approved refund 12000.00 (Juma)",
             "link", "/admin/audit"));
+    define(
+        TemplateKeys.FX_RATE_HELD,
+        new Default(
+            "Exchange rate held: {{pair}}",
+            "The automatic exchange-rate refresh brought {{pair}} {{rate}}, {{changePercent}}% away"
+                + " from the rate in use, {{previousRate}}. It is held, not used: the till keeps"
+                + " {{previousRate}} until a manager accepts or rejects the new rate under Finance →"
+                + " Exchange rates.",
+            "{{pair}} {{rate}} from the rate provider is {{changePercent}}% from the rate in use"
+                + " ({{previousRate}}) and is held. Accept or reject it under Exchange rates."),
+        new Default(
+            "Kiwango cha ubadilishaji kimezuiwa: {{pair}}",
+            "Usasishaji wa kiotomatiki wa viwango vya ubadilishaji umeleta {{pair}} {{rate}}, tofauti"
+                + " ya {{changePercent}}% na kiwango kinachotumika, {{previousRate}}. Kimezuiwa,"
+                + " hakitumiki: mauzo yanaendelea na {{previousRate}} hadi meneja akikubali au"
+                + " akikatae kiwango kipya kwenye Fedha → Viwango vya ubadilishaji.",
+            "{{pair}} {{rate}} kutoka kwa mtoa viwango kina tofauti ya {{changePercent}}% na"
+                + " kinachotumika ({{previousRate}}) na kimezuiwa. Kikubali au kikatae kwenye"
+                + " Viwango vya ubadilishaji."),
+        Map.of(
+            "pair", "USD/TZS",
+            "rate", "3400",
+            "previousRate", "2650",
+            "changePercent", "28.31",
+            "link", "/finance/exchange-rates"));
+    define(
+        TemplateKeys.PRICE_PLAN_HELD,
+        new Default(
+            "Pricing plan held: {{planName}}",
+            "The pricing plan {{planName}} started on {{validFrom}}, and it was held: {{reason}}\n\n"
+                + "Until a manager approves its prices, sales do not use it; they take the prices"
+                + " they would without it. Open the pricing plans to release it (a manager who works"
+                + " at every branch approves) or change its prices.",
+            "Pricing plan {{planName}} is held: its prices need a manager's approval. Sales do not"
+                + " use it until it is released."),
+        new Default(
+            "Mpango wa bei umesimamishwa: {{planName}}",
+            "Mpango wa bei {{planName}} ulianza tarehe {{validFrom}}, na umesimamishwa: {{reason}}"
+                + "\n\nHadi meneja aidhinishe bei zake, mauzo hayautumii; yanachukua bei ambazo"
+                + " yangepata bila mpango huu. Fungua mipango ya bei kuuachilia (meneja anayefanya"
+                + " kazi katika matawi yote anaidhinisha) au ubadilishe bei zake.",
+            "Mpango wa bei {{planName}} umesimamishwa: bei zake zinahitaji idhini ya meneja. Mauzo"
+                + " hayautumii hadi uachiliwe."),
+        Map.of(
+            "planName", "Wholesale",
+            "validFrom", "7 Dec 2026",
+            "reason",
+                "On its first day, 1 price is past the maximum discount below Normal Sale: Insulin"
+                    + " pen (P00006): 30000.00, 50.00%. A manager must approve it.",
+            "count", 1,
+            "link", "/catalogue/pricing-plans"));
   }
 
   private TemplateCatalog() {}

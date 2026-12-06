@@ -5,6 +5,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
+import tz.co.pharmacy.modules.fx.events.ExchangeRateHeld;
 import tz.co.pharmacy.modules.inventory.events.StockLow;
 import tz.co.pharmacy.modules.notifications.ports.inbound.Channel;
 import tz.co.pharmacy.modules.notifications.ports.inbound.NotificationRequest;
@@ -37,8 +40,9 @@ import tz.co.pharmacy.platform.kernel.EventMetadata;
 
 /**
  * Turns events into notifications: a low stock warning to the people who restock that branch, an
- * SMS receipt to a customer when the pharmacy sends them, and a welcome to a new pharmacy's
- * administrator. Each runs after commit, as the notifications service, in the event's tenant.
+ * SMS receipt to a customer when the pharmacy sends them, a welcome to a new pharmacy's
+ * administrator, and a held exchange rate to the managers who may accept it. Each runs after
+ * commit, as the notifications service, in the event's tenant.
  */
 @Component
 class NotificationReactions {
@@ -187,6 +191,56 @@ class NotificationReactions {
                     "tenant.welcome:" + event.tenantUid()));
           }
         });
+  }
+
+  /**
+   * A held exchange rate (owner's decision of 6 Dec 2026), in-app and by email, to the managers who
+   * may accept or reject it: those holding both {@code finance.manage} and {@code approvals.grant},
+   * as the accept route asks. At most once a day per pair (the notifier's 24-hour dedup).
+   */
+  @Async
+  @TransactionalEventListener
+  public void on(ExchangeRateHeld event) {
+    EventScopes.run(
+        event.metadata(),
+        SERVICE,
+        () -> {
+          String pair = event.base() + "/" + event.quote();
+          Map<String, Object> params =
+              Map.of(
+                  "pair", pair,
+                  "rate", event.rate().toPlainString(),
+                  "previousRate", event.previousRate().toPlainString(),
+                  "changePercent", event.changePercent().toPlainString(),
+                  "link", "/finance/exchange-rates");
+          for (Recipient manager : rateManagers()) {
+            notifier.send(
+                new NotificationRequest(
+                    TemplateKeys.FX_RATE_HELD,
+                    manager,
+                    EnumSet.of(Channel.IN_APP, Channel.EMAIL),
+                    params,
+                    // One message per held rate (api#156): a second rate held for the pair
+                    // within 24 hours is news too.
+                    TemplateKeys.FX_RATE_HELD + ":" + event.pendingUid()));
+          }
+        });
+  }
+
+  /** The members who may accept a held rate: {@code finance.manage} and {@code approvals.grant}. */
+  private List<Recipient> rateManagers() {
+    Map<UUID, Recipient> finance = new LinkedHashMap<>();
+    for (Recipient recipient : directory.usersWithPermission("finance.manage", null)) {
+      if (recipient.userUid() != null) {
+        finance.put(recipient.userUid(), recipient);
+      }
+    }
+    return directory.usersWithPermission("approvals.grant", null).stream()
+        .map(Recipient::userUid)
+        .filter(finance::containsKey)
+        .distinct()
+        .map(finance::get)
+        .toList();
   }
 
   static String money(String currency, BigDecimal amount) {

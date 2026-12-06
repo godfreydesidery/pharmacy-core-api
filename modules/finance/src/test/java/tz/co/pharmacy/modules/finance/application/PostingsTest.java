@@ -104,7 +104,7 @@ class PostingsTest {
   @Test
   void aForeignReceiptPostsItsConversionRounding() {
     // STD-17: payable 17,790.17 (the total converted once), goods 17,790.18 (three lines each
-    // converted once): 7000 takes the 0.01 the other way.
+    // converted once): 7010 FX rounding differences takes the 0.01 the other way (owner, 6 Dec).
     List<Postings.Line> receipt =
         Postings.receipt(
             new ReceiptPosting(
@@ -120,7 +120,8 @@ class PostingsTest {
     assertThat(sum(receipt, true)).isEqualByComparingTo(sum(receipt, false));
     assertThat(amount(receipt, "1200", true)).isEqualByComparingTo("17790.18");
     assertThat(amount(receipt, "2000", false)).isEqualByComparingTo("17790.17");
-    assertThat(amount(receipt, "7000", false)).isEqualByComparingTo("0.01");
+    assertThat(amount(receipt, "7010", false)).isEqualByComparingTo("0.01");
+    assertThat(receipt).noneMatch(line -> line.accountCode().equals("7000"));
   }
 
   @Test

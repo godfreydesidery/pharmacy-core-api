@@ -587,6 +587,57 @@ class VoucherCodesTest extends IntegrationTest {
     eventually(() -> ledger("2300") == 4_000.0);
   }
 
+  @Test
+  @DisplayName(
+      "api#148 follow-up: a refund put onto a reissued voucher's replacement names the replacement"
+          + " (masked) on its refund line, not the lost voucher")
+  void refundLineNamesTheVoucherCredited() {
+    String old =
+        manager
+            .post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":5000}".formatted(CODE))
+            .expect(201)
+            .string("$.data.uid");
+    Response sold =
+        sell(cashier, 3, "{\"method\":\"VOUCHER\",\"amount\":3000,\"reference\":\"%s\"}", CODE)
+            .expect(201);
+    String sale = sold.string("$.data.uid");
+    String line = sold.string("$.data.lines[0].uid");
+    String returnOne =
+        """
+        {"reason":"Changed mind","lines":[{"saleLineUid":"%s","quantity":1}]}
+        """
+            .formatted(line);
+
+    // Before any reissue the line names the voucher spent.
+    Response before = manager.post("/api/v1/sales/" + sale + "/returns", returnOne).expect(201);
+    assertThat(before.string("$.data.refunds[0].reference")).isEqualTo(MASKED);
+    assertThat(before.optional("$.data.refunds[0].originalReference")).isNull();
+
+    String newCode =
+        manager
+            .post("/api/v1/vouchers/" + old + "/reissue", "{\"reason\":\"Lost\"}")
+            .expect(201)
+            .string("$.data.code");
+    String replacement = "••••" + newCode.substring(newCode.length() - 4);
+    assertThat(replacement).isNotEqualTo(MASKED);
+
+    Response after = manager.post("/api/v1/sales/" + sale + "/returns", returnOne).expect(201);
+    assertThat(after.string("$.data.refunds[0].method")).isEqualTo("VOUCHER");
+    assertThat(after.string("$.data.refunds[0].reference")).isEqualTo(replacement);
+    // The voucher the sale was paid with is kept for the record, masked too.
+    assertThat(after.string("$.data.refunds[0].originalReference")).isEqualTo(MASKED);
+    assertThat(after.body()).doesNotContain(newCode).doesNotContainIgnoringCase(CODE);
+    // The same in the branch's returns, the earlier return still naming the voucher it credited.
+    Response listed = manager.get("/api/v1/sale-returns?limit=10").expect(200);
+    List<String> references = listed.json().read("$.data.items[*].refunds[0].reference");
+    assertThat(references).containsExactlyInAnyOrder(replacement, MASKED);
+    assertThat(listed.body()).doesNotContain(newCode).doesNotContainIgnoringCase(CODE);
+    // The refund lines' audit entries name both codes masked only.
+    Response audit = admin.get("/api/v1/audit?entityType=SaleReturnRefund&limit=50").expect(200);
+    assertThat(audit.json().read("$.data.items", List.class)).isNotEmpty();
+    assertThat(audit.body()).doesNotContain(newCode).doesNotContainIgnoringCase(CODE);
+  }
+
   private double balanceOf(String voucher) {
     List<Object> balance =
         manager

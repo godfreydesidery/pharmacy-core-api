@@ -43,6 +43,22 @@ public class PriceList extends TenantEntity {
   private LocalDate validTo;
   private boolean active = true;
 
+  /**
+   * When the plan was held (the owner's decision of 6 Dec 2026): on its first day it held prices
+   * that needed a manager's DEEP_PRICE approval then. A held plan prices no sale until a manager
+   * releases it or a save passes the deep-price check. Null: not held.
+   */
+  private java.time.Instant heldAt;
+
+  /** Why it is held, as a manager reads it; null when not held. */
+  private String heldReason;
+
+  /**
+   * The start date still to be checked: set when a save leaves the plan to start later (its prices
+   * were not judged then), cleared once the daily check has judged them. Null: nothing to check.
+   */
+  private LocalDate startCheckOn;
+
   @OneToMany(mappedBy = "priceList", cascade = CascadeType.ALL, orphanRemoval = true)
   @OrderBy("productUid, minQuantity")
   private List<PriceListItem> items = new ArrayList<>();
@@ -95,8 +111,50 @@ public class PriceList extends TenantEntity {
     }
   }
 
+  /** Whether it is held until a manager approves its deep prices. */
+  public boolean isHeld() {
+    return heldAt != null;
+  }
+
+  /** Held from {@code at}, for {@code reason}. */
+  public void hold(java.time.Instant at, String reason) {
+    this.heldAt = at;
+    this.heldReason = reason;
+  }
+
+  /** Released: it prices sales again. */
+  public void release() {
+    this.heldAt = null;
+    this.heldReason = null;
+  }
+
+  /** Its start has been checked. */
+  public void startChecked() {
+    this.startCheckOn = null;
+  }
+
+  /**
+   * Saved, its deep prices judged now or left for the start: no longer held, and {@code
+   * startCheckOn} the start date still to check (null when none).
+   */
+  public void saved(LocalDate startCheckOn) {
+    release();
+    this.startCheckOn = startCheckOn;
+  }
+
+  /**
+   * Whether it prices sales on {@code day}: {@link #validOn} and its start, if still to check, not
+   * yet due. A plan whose first day has come before the start check has judged it prices nothing
+   * until then (QA-PRICE-11, api#155): its deep prices are not used unapproved.
+   */
+  public boolean pricesOn(LocalDate day) {
+    return validOn(day) && (startCheckOn == null || day.isBefore(startCheckOn));
+  }
+
+  /** Switched on, in its dates on {@code day}, and not held. */
   public boolean validOn(LocalDate day) {
     return active
+        && heldAt == null
         && (validFrom == null || !day.isBefore(validFrom))
         && (validTo == null || !day.isAfter(validTo));
   }

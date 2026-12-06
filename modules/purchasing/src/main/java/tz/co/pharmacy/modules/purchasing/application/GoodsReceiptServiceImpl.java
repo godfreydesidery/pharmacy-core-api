@@ -134,7 +134,7 @@ class GoodsReceiptServiceImpl implements GoodsReceiptService {
     receipt.chargeVat(vat);
     // STD-17: each amount converted once, half-up to the base currency's minor units, as checkout
     // converts a foreign tender: the payable from the total, the stock from each line, the VAT on
-    // its own; the rounding between them is kept and posted (7000).
+    // its own; the rounding between them is kept and posted (7010 FX rounding differences).
     BigDecimal baseLines =
         receipt.getLines().stream()
             .map(l -> currencies.toBase(l.getLineTotal(), priced.rate()))
