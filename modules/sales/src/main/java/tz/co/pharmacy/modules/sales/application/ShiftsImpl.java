@@ -7,6 +7,7 @@ import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -60,16 +61,57 @@ class ShiftsImpl implements Shifts {
    * (the demo seed, a job) is no cashier and has no drawer: the rule is for people.
    */
   void requireOpenShift() {
+    requireOpenShift(false);
+  }
+
+  /**
+   * {@link #requireOpenShift()}; {@code exclusive} locks the shift FOR UPDATE instead, for a
+   * refund, which weighs the drawer's cash ({@link #drawerFor}): refunds from one drawer take
+   * turns, and a sale in progress in it commits first.
+   */
+  void requireOpenShift(boolean exclusive) {
     if (ExecutionContext.actor().type() != tz.co.pharmacy.platform.kernel.Actor.ActorType.USER
         || !settings.requireOpenShift()) {
       return;
     }
-    if (shifts
-        .shareOpen(ExecutionContext.requireBranch(), ExecutionContext.actor().uid())
+    UUID branch = ExecutionContext.requireBranch();
+    UUID cashier = ExecutionContext.actor().uid();
+    if ((exclusive ? shifts.lockOpen(branch, cashier) : shifts.shareOpen(branch, cashier))
         .isEmpty()) {
       throw Refusal.conflict(
           "shift_required", "Open your till shift at this branch before selling or refunding.");
     }
+  }
+
+  /** The drawer a cash refund is paid from: its shift and the cash it should hold now. */
+  record Drawer(Shift shift, BigDecimal cash) {}
+
+  /**
+   * The drawer a cash refund at this branch now is paid from, by the rule the shift figures count
+   * refunds with: the refunder's open shift; else that of the cashier who made the sale ({@code
+   * sellerUid}), if open; else the branch's only open shift; else none (no drawer is kept: the
+   * pharmacy does not require shifts and nobody has one open here). The branch's open shifts are
+   * locked FOR UPDATE, so two refunds cannot both spend the same cash. {@code cash} is the expected
+   * cash a close would count now: float + cash taken + vouchers sold for cash − change − cash
+   * refunds.
+   */
+  Optional<Drawer> drawerFor(UUID sellerUid) {
+    java.util.List<Shift> open = shifts.lockOpenAt(ExecutionContext.requireBranch());
+    UUID refunder = ExecutionContext.actor().uid();
+    Optional<Shift> drawer =
+        open.stream()
+            .filter(s -> refunder != null && refunder.equals(s.getCreatedByUid()))
+            .findFirst();
+    if (drawer.isEmpty()) {
+      drawer =
+          open.stream()
+              .filter(s -> sellerUid != null && sellerUid.equals(s.getCreatedByUid()))
+              .findFirst();
+    }
+    if (drawer.isEmpty() && open.size() == 1) {
+      drawer = Optional.of(open.getFirst());
+    }
+    return drawer.map(s -> new Drawer(s, figures(s, clock.instant()).expected(s)));
   }
 
   @Override

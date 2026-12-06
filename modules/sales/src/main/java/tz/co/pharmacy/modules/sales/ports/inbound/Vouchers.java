@@ -58,7 +58,8 @@ public interface Vouchers {
    * #issue} and {@link #reissue}: the code spends the voucher (QA-SALES-5). {@code
    * replacesVoucherUid}: the lost voucher this one was reissued for; {@code replacedByVoucherUid}:
    * the voucher this one was reissued as (both null otherwise). A reissued voucher's {@code paidBy}
-   * is REISSUE.
+   * is REISSUE; one issued for a return's cash share the drawer could not pay is REFUND (its code
+   * is shown in full once, in the return's answer).
    */
   record VoucherView(
       UUID uid,

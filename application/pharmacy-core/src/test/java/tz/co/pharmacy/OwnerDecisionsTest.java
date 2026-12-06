@@ -556,7 +556,7 @@ class OwnerDecisionsTest extends IntegrationTest {
     admin
         .post(
             "/api/v1/goods-receipts/" + receipt + "/debit-notes",
-            "{\"netAmount\":50,\"vatAmount\":9,\"reason\":\"Price corrected\"}")
+            "{\"netAmount\":50,\"vatAmount\":9,\"reason\":\"Price corrected\",\"supplierReference\":\"SUP-DN-8\"}")
         .expect(201);
   }
 

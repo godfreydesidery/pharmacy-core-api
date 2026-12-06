@@ -21,6 +21,9 @@ class VoucherAuditMasks implements AuditMasks {
   private static final String VOUCHER = "Voucher";
   private static final String REFUND = "SaleReturnRefund";
 
+  /** The lost voucher a refund share was owed to, when it went onto its replacement (api#148). */
+  private static final String ORIGINAL = "originalReference";
+
   @Override
   public Set<String> entityTypes() {
     return Set.of(VOUCHER, REFUND);
@@ -45,8 +48,8 @@ class VoucherAuditMasks implements AuditMasks {
         e.entityUid(),
         e.tenantUid(),
         e.branchUid(),
-        masked(e.before(), member),
-        masked(e.after(), member),
+        masked(masked(e.before(), member), ORIGINAL),
+        masked(masked(e.after(), member), ORIGINAL),
         e.correlationId(),
         e.label() == null ? null : VoucherIssued.masked(e.label()),
         e.ip(),

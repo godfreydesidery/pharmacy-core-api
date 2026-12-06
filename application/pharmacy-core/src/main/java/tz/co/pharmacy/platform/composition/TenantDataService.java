@@ -352,15 +352,18 @@ class TenantDataService implements TenantData {
     return switch (table) {
       case "notifications.messages" -> MESSAGE_TEXT.contains(column) ? maskedText(column) : quoted;
       case "sales.vouchers" -> "code".equals(column) ? lastFour(quoted) + " as " + quoted : quoted;
-      case "sales.sale_payments", "sales.sale_return_refunds" ->
-          "reference".equals(column)
-              ? "case when method = 'VOUCHER' then "
-                  + lastFour(quoted)
-                  + " else "
-                  + quoted
-                  + " end as "
-                  + quoted
-              : quoted;
+      case "sales.sale_payments", "sales.sale_return_refunds" -> {
+        if ("reference".equals(column)) {
+          yield "case when method = 'VOUCHER' then "
+              + lastFour(quoted)
+              + " else "
+              + quoted
+              + " end as "
+              + quoted;
+        }
+        // A refund's original_reference only ever names a voucher (the lost one it was owed to).
+        yield "original_reference".equals(column) ? lastFour(quoted) + " as " + quoted : quoted;
+      }
       case "audit.entries" ->
           switch (column) {
             case "before", "after" ->
@@ -369,7 +372,7 @@ class TenantDataService implements TenantData {
                     + " when "
                     + VOUCHER_ENTRY
                     + " then "
-                    + maskedMember(quoted, "reference")
+                    + maskedMember(maskedMember(quoted, "reference"), "originalReference")
                     + " else "
                     + quoted
                     + " end as "

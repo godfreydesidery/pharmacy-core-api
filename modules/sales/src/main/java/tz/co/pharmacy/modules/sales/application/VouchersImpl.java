@@ -296,10 +296,11 @@ class VouchersImpl implements Vouchers {
   /**
    * Puts {@code amount} back on the voucher named by {@code code}: a refund of a sale it paid. A
    * voucher since lost and reissued is credited through its replacement, the one the customer now
-   * holds (QA-SALES-7, api#148), following the chain if that one was reissued too.
+   * holds (QA-SALES-7, api#148), following the chain if that one was reissued too. Returns the code
+   * of the voucher credited, for the refund line to name it.
    */
   @Transactional
-  void creditBack(String code, BigDecimal amount) {
+  String creditBack(String code, BigDecimal amount) {
     Voucher voucher =
         vouchers
             .lockByCode(code)
@@ -319,6 +320,32 @@ class VouchersImpl implements Vouchers {
                           "voucher_not_found", "No voucher " + code + ".", "refundMethod"));
     }
     voucher.refunded(Amounts.money(amount));
+    return voucher.getCode();
+  }
+
+  /**
+   * A new voucher holding a return's cash share the drawer could not pay (owner's decision of 6 Dec
+   * 2026, api#144): no money came in for it ({@code paidBy} REFUND), so no voucher.issued is
+   * published; the return's VOUCHER share books the liability (Cr 2300). It has no expiry and is
+   * held by the sale's customer, if named. The refund's approval covers it.
+   */
+  @Transactional
+  Voucher issueForRefund(BigDecimal value, String holderName) {
+    String code;
+    do {
+      code = generated();
+    } while (vouchers.existsByCodeIgnoreCase(code));
+    UUID branch = ExecutionContext.current().map(f -> f.branchUid()).orElse(null);
+    return vouchers.save(
+        new Voucher(
+            code,
+            Amounts.money(value),
+            null,
+            holderName == null || holderName.isBlank()
+                ? null
+                : holderName.substring(0, Math.min(120, holderName.length())),
+            Voucher.REFUND,
+            branch));
   }
 
   /** The shortest code a person may choose for a voucher (QA-SALES-3, api#105). */

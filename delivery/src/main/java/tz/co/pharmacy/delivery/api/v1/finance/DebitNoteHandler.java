@@ -80,7 +80,10 @@ public class DebitNoteHandler {
     return ApiResponse.ok(sales.ofSale(saleUid), "Debit notes retrieved");
   }
 
-  /** A supplier's debit note on a goods receipt: more is owed to them. */
+  /**
+   * A supplier's debit note on a goods receipt: more is owed to them. {@code supplierReference}
+   * (the number on the supplier's note) is required: 422 supplier_reference_required.
+   */
   @PostMapping("/goods-receipts/{receiptUid}/debit-notes")
   @ResponseStatus(HttpStatus.CREATED)
   @Access(scope = AccessScope.TENANT, permission = Permissions.FINANCE_MANAGE)
