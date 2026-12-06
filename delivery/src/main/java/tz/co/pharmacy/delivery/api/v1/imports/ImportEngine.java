@@ -220,6 +220,13 @@ class ImportEngine {
         tx.executeWithoutResult(
             status -> {
               status.setRollbackOnly();
+              try {
+                batch.begin(plans(planned));
+              } catch (RuntimeException refused) {
+                problems.add(problem(null, refused, columns, swahili));
+                stoppedAt[0] = planned.size();
+                return;
+              }
               for (int i = start; i < planned.size(); i++) {
                 Planned<P> p = planned.get(i);
                 try {
@@ -255,6 +262,12 @@ class ImportEngine {
     try {
       return tx.execute(
           status -> {
+            try {
+              batch.begin(plans(planned));
+            } catch (RuntimeException refused) {
+              status.setRollbackOnly();
+              return problem(null, refused, columns, swahili);
+            }
             for (Planned<P> p : planned) {
               try {
                 batch.save(p.plan());
@@ -275,6 +288,10 @@ class ImportEngine {
       log.warn("import of {} rows failed at commit", planned.size(), failure);
       return problem(null, failure, columns, swahili);
     }
+  }
+
+  private static <P> List<P> plans(List<Planned<P>> planned) {
+    return planned.stream().map(Planned::plan).toList();
   }
 
   /** A refusal as a problem on its row, in the column its field belongs to. */

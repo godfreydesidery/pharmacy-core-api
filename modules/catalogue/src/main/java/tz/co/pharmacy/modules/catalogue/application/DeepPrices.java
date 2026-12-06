@@ -1,5 +1,7 @@
 package tz.co.pharmacy.modules.catalogue.application;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -8,6 +10,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -36,6 +39,13 @@ import tz.co.pharmacy.platform.kernel.Amounts;
  * and code) and its new Normal price, so an approval for one change cannot be used for another.
  * When one save raises several medicines (a bulk update, an import), the reference is the deepest
  * one's (ties: the smallest code), followed by "and N more", and the amount the deepest percent.
+ *
+ * <p>QA-PRICE-5: each check reads what the other order wrote, so the two must not run side by side
+ * for one medicine (a Normal raise and a deep branch price saved a few milliseconds apart each saw
+ * the other's old state and both passed). Every save that changes a medicine's Normal price or one
+ * of the prices judged against it first {@link #hold holds} the medicine: its product row is locked
+ * until the transaction ends, and the check reads only after that, so the second save waits for the
+ * first to commit and is judged against what it wrote.
  */
 @Component
 @RequiredArgsConstructor
@@ -52,6 +62,53 @@ class DeepPrices {
   private final Approvals approvals;
   private final BranchPriceRepository branchPrices;
   private final PriceListItemRepository listItems;
+
+  @PersistenceContext private EntityManager entityManager;
+
+  /**
+   * QA-PRICE-5: holds these medicines' prices until the transaction ends, and returns their Normal
+   * Sale prices as they stand once held (a medicine the pharmacy does not have is left out).
+   *
+   * <p>The lock is the product row's ({@code FOR NO KEY UPDATE}): it waits for any other save
+   * holding the medicine, or changing its row, to commit, and does not block reads, sales or rows
+   * that only refer to the product. A row lock, not an advisory lock, so a bulk update of the whole
+   * catalogue does not fill the database's lock table. Rows are taken in one order (by uid, as the
+   * database orders uuids) in chunks, so two saves holding many medicines, such as two imports or a
+   * bulk update and an import, cannot deadlock. Call it before reading the prices to check.
+   */
+  Map<UUID, BigDecimal> hold(Collection<UUID> productUids) {
+    if (productUids == null || productUids.isEmpty()) {
+      return Map.of();
+    }
+    // The text form of a uuid sorts as the database sorts uuids (byte by byte, unsigned).
+    List<UUID> sorted =
+        productUids.stream()
+            .filter(Objects::nonNull)
+            .distinct()
+            .sorted(Comparator.comparing(UUID::toString))
+            .toList();
+    Map<UUID, BigDecimal> normal = new HashMap<>();
+    for (int from = 0; from < sorted.size(); from += CHUNK) {
+      List<UUID> chunk = sorted.subList(from, Math.min(from + CHUNK, sorted.size()));
+      @SuppressWarnings("unchecked")
+      List<Object[]> rows =
+          entityManager
+              .createNativeQuery(
+                  "select p.uid, p.selling_price from catalogue.products p"
+                      + " where p.uid in (:uids) order by p.uid for no key update")
+              .setParameter("uids", chunk)
+              .getResultList();
+      for (Object[] row : rows) {
+        normal.put((UUID) row[0], (BigDecimal) row[1]);
+      }
+    }
+    return normal;
+  }
+
+  /** {@link #hold} for one medicine: its Normal Sale price once held, null when there is none. */
+  BigDecimal holdOne(UUID productUid) {
+    return productUid == null ? null : hold(List.of(productUid)).get(productUid);
+  }
 
   /**
    * QA-PRICE-1: a price {@code percent} below Normal needs a manager when it is more than the

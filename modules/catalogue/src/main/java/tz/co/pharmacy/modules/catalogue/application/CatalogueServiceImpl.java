@@ -306,6 +306,9 @@ class CatalogueServiceImpl implements CatalogueService {
   @Override
   @Transactional
   public ProductView changeProduct(UUID uid, ProductCommand c, boolean active, long version) {
+    // QA-PRICE-5: held before it is read, so the QA-PRICE-3 check below and a plan or branch price
+    // set for it at the same moment run one after the other, each seeing what the other saved.
+    deep.holdOne(uid);
     Product product =
         products
             .findByUid(uid)
@@ -368,6 +371,12 @@ class CatalogueServiceImpl implements CatalogueService {
     products.flush();
     publish(product);
     return view(product);
+  }
+
+  @Override
+  @Transactional
+  public void holdPrices(Collection<UUID> productUids) {
+    deep.hold(productUids);
   }
 
   @Override

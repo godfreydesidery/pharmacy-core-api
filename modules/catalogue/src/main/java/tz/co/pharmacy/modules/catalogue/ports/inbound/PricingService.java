@@ -29,6 +29,12 @@ public interface PricingService {
    * Sale price needs a manager's approval, as a deep promotion does (403 approval_required,
    * DEEP_PROMOTION, amount the deepest percent below Normal); switching a plan on counts all of its
    * prices. The same holds for an import, a bulk update and one price set in a plan.
+   *
+   * <p>QA-PRICE-5: every save that changes a Normal Sale price or a price judged against it (this,
+   * an import, {@link #setBranchPrice}, {@link #setPrice}, an applied {@link #bulk}, {@code
+   * CatalogueService.changeProduct}) first holds its medicines until it commits, then checks; two
+   * such saves for one medicine run one after the other, the second judged against what the first
+   * saved, so a Normal raise and a deep price sent at the same moment cannot both pass unapproved.
    */
   PriceListView savePriceList(UUID uid, PriceListCommand command);
 
@@ -39,7 +45,8 @@ public interface PricingService {
   /**
    * Sets a product's price at a branch; a null price removes it. A new or lower price more than the
    * pharmacy's maximum discount below the Normal Sale price needs a manager's approval, as a deep
-   * promotion does (403 approval_required, DEEP_PROMOTION, amount the percent below Normal).
+   * promotion does (403 approval_required, DEEP_PROMOTION, amount the percent below Normal), judged
+   * against Normal as it stands once the medicine is held (QA-PRICE-5, see {@link #savePriceList}).
    */
   void setBranchPrice(UUID productUid, UUID branchUid, BigDecimal price);
 
@@ -156,7 +163,8 @@ public interface PricingService {
    * Sets one price: the Normal Sale price ({@code planUid} null) or the medicine's price in a plan
    * (from quantity 1); {@code price} null removes it from the plan. Writes the price history. A
    * Normal Sale price raised so far that one of the medicine's fixed plan prices or branch prices
-   * ends up deep below it needs a manager (QA-PRICE-3, as {@code CatalogueService.changeProduct}).
+   * ends up deep below it needs a manager (QA-PRICE-3, as {@code CatalogueService.changeProduct});
+   * a plan price is judged against Normal as it stands once the medicine is held (QA-PRICE-5).
    */
   GridRow setPrice(UUID productUid, UUID planUid, BigDecimal price);
 

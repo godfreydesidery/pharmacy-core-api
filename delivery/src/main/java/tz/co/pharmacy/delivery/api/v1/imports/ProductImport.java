@@ -259,6 +259,16 @@ class ProductImport implements Importer<ProductImport.Plan> {
       }
 
       @Override
+      public void begin(List<Plan> plans) {
+        // QA-PRICE-5: every product the file changes is held at once, in one order, before the
+        // first row: a plan or branch price set meanwhile waits for the import, or the import for
+        // it, and the Normal raises are checked against what it saved. One by one in the file's
+        // order could deadlock with another import or a bulk update.
+        catalogue.holdPrices(
+            plans.stream().filter(p -> p.existing() != null).map(p -> p.existing().uid()).toList());
+      }
+
+      @Override
       public void save(Plan plan) {
         // QA-PRICE-3: Normal prices raised above the medicines' plan or branch prices are approved
         // once for the file, in finish.

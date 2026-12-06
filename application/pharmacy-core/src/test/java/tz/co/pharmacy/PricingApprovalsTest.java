@@ -6,6 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +26,8 @@ import tz.co.pharmacy.support.Staff;
  * needs a branch the caller may work in, as a branch price does (QA-PRICE-2, api#123). Round 3: a
  * Normal price raised (product form, pricing grid, bulk update, product import) so far that a plan
  * or branch price already set ends up that deep needs the same approval (QA-PRICE-3, api#127).
+ * Round 4: a Normal raise and a deep branch price sent at the same moment cannot both pass without
+ * approval (QA-PRICE-5, api#135).
  */
 class PricingApprovalsTest extends IntegrationTest {
 
@@ -671,7 +678,86 @@ class PricingApprovalsTest extends IntegrationTest {
         .isEqualTo(60_000.0);
   }
 
+  // ------------------------------------------------------------------ QA-PRICE-5 race
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-5: a Normal raise to 60,000 and a branch price of 2 sent together, many times and"
+          + " in both orders: never both saved without approval; the till never sells at 2 under"
+          + " a Normal of 60,000")
+  void raiseAndDeepBranchPriceTogether() throws Exception {
+    Api tenantWide = manager.in(tenantUid, null);
+    String branchPrice = "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":%s}";
+    int rounds = 24;
+    int raisesSaved = 0;
+    int branchPricesSaved = 0;
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      for (int round = 0; round < rounds; round++) {
+        // Normal 1 (lowering needs no approval) and no branch price: each save alone passes.
+        editNormal(tenantWide, 1, null).expect(200);
+        manager
+            .put("/api/v1/branch-prices", branchPrice.formatted(insulin, kariakoo, "null"))
+            .expect(200);
+        String raise = normalBody(60_000);
+        // 0 to 6 ms apart; the raise leaves first in even rounds, the branch price in odd ones.
+        long gap = (round / 2) % 4 * 2L;
+        boolean raiseFirst = round % 2 == 0;
+        CyclicBarrier start = new CyclicBarrier(2);
+        Future<Response> raised =
+            pool.submit(
+                () -> {
+                  start.await(10, TimeUnit.SECONDS);
+                  if (!raiseFirst) {
+                    Thread.sleep(gap);
+                  }
+                  return tenantWide.put("/api/v1/products/" + insulin, raise);
+                });
+        Future<Response> branched =
+            pool.submit(
+                () -> {
+                  start.await(10, TimeUnit.SECONDS);
+                  if (raiseFirst) {
+                    Thread.sleep(gap);
+                  }
+                  return manager.put(
+                      "/api/v1/branch-prices", branchPrice.formatted(insulin, kariakoo, 2));
+                });
+        Response r = raised.get(60, TimeUnit.SECONDS);
+        Response b = branched.get(60, TimeUnit.SECONDS);
+        String outcome = "round " + round + ": raise " + r.status() + ", branch " + b.status();
+        assertThat(r.status()).as(outcome + " " + r.body()).isIn(200, 403);
+        assertThat(b.status()).as(outcome + " " + b.body()).isIn(200, 403);
+        assertThat(r.status() == 200 && b.status() == 200).as(outcome).isFalse();
+        for (Response refused : List.of(r, b)) {
+          if (refused.status() == 403) {
+            assertThat(refused.string("$.reason")).as(outcome).isEqualTo("approval_required");
+            assertThat(refused.string("$.action")).as(outcome).isEqualTo("DEEP_PROMOTION");
+          }
+        }
+        raisesSaved += r.status() == 200 ? 1 : 0;
+        branchPricesSaved += b.status() == 200 ? 1 : 0;
+        // What the till charges agrees: the branch price of 2 only while Normal is still 1.
+        Response quoted = quote(cashier);
+        if ("BRANCH".equals(quoted.string("$.data[0].source"))) {
+          assertThat(normalOf(insulin)).as(outcome).isEqualTo(1.0);
+        }
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+    // Exactly one of each pair was saved.
+    assertThat(raisesSaved + branchPricesSaved).isEqualTo(rounds);
+  }
+
   // ------------------------------------------------------------------ helpers
+
+  private double normalOf(String product) {
+    return admin
+        .get("/api/v1/products/" + product)
+        .expect(200)
+        .read("$.data.sellingPrice", Double.class);
+  }
 
   /** A managed login with {@code role}, at one branch when {@code branch} is given. */
   private Api staff(String name, String role, String branch) {
@@ -717,22 +803,26 @@ class PricingApprovalsTest extends IntegrationTest {
 
   /** The product form saved with the insulin's Normal price at {@code price}, as read. */
   private Response editNormal(Api at, int price, String approval) {
-    Response current = admin.get("/api/v1/products/" + insulin).expect(200);
-    String body =
-        """
-        {"name":"%s","genericName":"%s","sku":"%s","dosageForm":"INJECTION","schedule":"OTC",
-         "sellingPrice":%d,"costPrice":%s,"taxRatePercent":0,"active":true,"version":%d}
-        """
-            .formatted(
-                current.string("$.data.name"),
-                current.string("$.data.genericName"),
-                current.string("$.data.sku"),
-                price,
-                current.read("$.data.costPrice", Double.class),
-                current.read("$.data.version", Integer.class));
+    String body = normalBody(price);
     return approval == null
         ? at.put("/api/v1/products/" + insulin, body)
         : at.put("/api/v1/products/" + insulin, body, "X-Approval", approval);
+  }
+
+  /** The product form's body with the insulin's Normal price at {@code price}, as read now. */
+  private String normalBody(int price) {
+    Response current = admin.get("/api/v1/products/" + insulin).expect(200);
+    return """
+        {"name":"%s","genericName":"%s","sku":"%s","dosageForm":"INJECTION","schedule":"OTC",
+         "sellingPrice":%d,"costPrice":%s,"taxRatePercent":0,"active":true,"version":%d}
+        """
+        .formatted(
+            current.string("$.data.name"),
+            current.string("$.data.genericName"),
+            current.string("$.data.sku"),
+            price,
+            current.read("$.data.costPrice", Double.class),
+            current.read("$.data.version", Integer.class));
   }
 
   /** The till's price of one insulin pen for a walk-in customer at the cashier's branch. */

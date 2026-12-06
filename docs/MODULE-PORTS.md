@@ -286,6 +286,21 @@ QA round 2-3 of 5 Dec 2026 (deep prices, QA-PRICE-1 api#122, QA-PRICE-3 api#127)
 //   branchUid, selfApproval; QA-IMP-1, absent on other problems) and the report lists it in "approvals"; send the file again with X-Approval.
 ```
 
+QA round 4 of 5 Dec 2026 (QA-PRICE-5 api#135):
+```java
+// QA-PRICE-5: the two deep-price checks above read each other's prices, so for one product they run one after the other.
+//   Every save that changes a Normal Sale price or a price judged against it first holds the product's row
+//   (select ... from catalogue.products where uid in (...) order by uid FOR NO KEY UPDATE) until it commits, then
+//   reads and checks: CatalogueService.changeProduct, PricingService.setPrice (Normal or plan cell), setBranchPrice,
+//   savePriceList / importPriceList (a switched-on plan: its old and new items' products), bulk (applied: every
+//   active product in scope; a preview holds nothing) and the product import (every product the file updates, once,
+//   before the first row). Several products are taken in one order (uid, as the database sorts uuids, chunks of
+//   1000), so two such saves cannot deadlock. A row lock, not an advisory lock: a bulk update of the whole catalogue
+//   must not fill the lock table. It does not block reads, sales or rows that only refer to the product.
+// CatalogueService: void holdPrices(Collection<UUID> productUids);   // hold until the transaction ends, stable order
+// Importer.Batch (delivery): default void begin(List<P> plans);      // each saving transaction, before the first row
+```
+
 ## partners (`tz.co.pharmacy.modules.partners`)
 
 ```java

@@ -49,8 +49,21 @@ public interface CatalogueService {
    * those prices is below the new Normal, in percent rounded up to the cent; reference {@code
    * "<name> (<code>): Normal Sale <new price>"}). Lowering it, or a change that leaves every such
    * price within the maximum, needs none.
+   *
+   * <p>QA-PRICE-5: the product is held first ({@link #holdPrices}), so this check and a plan or
+   * branch price set for it at the same moment run one after the other, each judged against what
+   * the other saved.
    */
   ProductView changeProduct(UUID uid, ProductCommand c, boolean active, long version);
+
+  /**
+   * QA-PRICE-5: holds these products' prices until the current transaction ends: a save that
+   * changes one of their Normal Sale prices, or a plan or branch price judged against it, waits
+   * until then. The products are taken in one stable order, so a save that changes many (an import)
+   * calls this once, with all of them, before its first change: holding them one by one in its own
+   * order could deadlock with another such save. Products the pharmacy does not have are skipped.
+   */
+  void holdPrices(Collection<UUID> productUids);
 
   /**
    * QA-PRICE-3, for an import: from now to the end of the current transaction, the DEEP_PROMOTION

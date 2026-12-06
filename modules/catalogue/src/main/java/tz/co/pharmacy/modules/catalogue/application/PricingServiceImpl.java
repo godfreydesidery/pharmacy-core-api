@@ -146,6 +146,21 @@ class PricingServiceImpl implements PricingService {
             && java.util.Objects.equals(list.getPayerUid(), c.payerUid());
     BigDecimal adjustmentBefore = list.getAdjustmentPercent();
     boolean active = c.active() == null || c.active();
+    // QA-PRICE-5: a switched-on plan's prices are judged against Normal; its medicines are held
+    // first, so a Normal raise saved at the same moment waits, or is judged against these prices.
+    Map<UUID, BigDecimal> normal = Map.of();
+    if (active) {
+      Set<UUID> held = new HashSet<>();
+      list.getItems().forEach(i -> held.add(i.getProductUid()));
+      if (c.items() != null) {
+        c.items().stream()
+            .filter(java.util.Objects::nonNull)
+            .map(ItemCommand::productUid)
+            .filter(java.util.Objects::nonNull)
+            .forEach(held::add);
+      }
+      normal = deep.hold(held);
+    }
     list.change(
         name,
         type,
@@ -165,7 +180,8 @@ class PricingServiceImpl implements PricingService {
       // plan's prices are removed one by one (DELETE /pricing-plans/{plan}/prices/{product}).
       if (active) {
         // Its kept prices count only when this save switches the plan on.
-        requireDeepPlan(name, list.getItems(), before, wasActive, adjustmentBefore, adjustment);
+        requireDeepPlan(
+            name, list.getItems(), before, wasActive, adjustmentBefore, adjustment, normal);
       }
       PriceList saved = lists.saveAndFlush(list);
       return view(saved, names(saved.getItems().stream().map(PriceListItem::getProductUid)));
@@ -201,7 +217,7 @@ class PricingServiceImpl implements PricingService {
       }
     }
     if (active) {
-      requireDeepPlan(name, items, before, wasActive, adjustmentBefore, adjustment);
+      requireDeepPlan(name, items, before, wasActive, adjustmentBefore, adjustment, normal);
     }
     list.items(items);
     PriceList saved = lists.saveAndFlush(list);
@@ -258,6 +274,9 @@ class PricingServiceImpl implements PricingService {
   public void setBranchPrice(UUID productUid, UUID branchUid, BigDecimal price) {
     Checks.required(productUid, "productUid");
     Checks.required(branchUid, "branchUid");
+    // QA-PRICE-5: held before Normal is read, so a Normal raise saved at the same moment either
+    // commits first and this price is judged against it, or waits and is judged against this one.
+    BigDecimal normal = deep.holdOne(productUid);
     Product product =
         products
             .findByUid(productUid)
@@ -275,7 +294,7 @@ class PricingServiceImpl implements PricingService {
     // QA-PRICE-1: a branch price sells to every walk-in there; as deep below Normal as a deep
     // promotion, it is a manager's decision too (a new or lower price; raising one needs none).
     if (existing.isEmpty() || price.compareTo(existing.get().getPrice()) < 0) {
-      requireDeep(below(product.getSellingPrice(), price), product.getName());
+      requireDeep(below(normal, price), product.getName());
     }
     existing.ifPresentOrElse(
         b -> b.price(Amounts.money(price)),
@@ -619,6 +638,11 @@ class PricingServiceImpl implements PricingService {
                 .orElseThrow(
                     () -> Refusal.notFound("price_list_not_found", "No such pricing plan."));
     Set<UUID> tree = c.categoryUid() == null ? null : descendants(c.categoryUid());
+    if (apply) {
+      // QA-PRICE-5: every medicine it may change is held (in one order, so two bulk updates or an
+      // import cannot deadlock) before its prices are read and checked. A preview holds nothing.
+      deep.hold(tree == null ? products.activeUids() : products.activeUidsIn(tree));
+    }
     Map<UUID, BigDecimal> current = new HashMap<>();
     if (list != null) {
       list.getItems().stream()
@@ -776,6 +800,10 @@ class PricingServiceImpl implements PricingService {
   @Transactional
   public GridRow setPrice(UUID productUid, UUID planUid, int minQuantity, BigDecimal price) {
     int min = Math.max(1, minQuantity);
+    // QA-PRICE-5: held before anything is read: a Normal cell is checked against the plan and
+    // branch prices, a plan cell against Normal, and either may be saved at the same moment as the
+    // other.
+    BigDecimal normal = deep.holdOne(productUid);
     Product product =
         products
             .findByUid(productUid)
@@ -818,7 +846,7 @@ class PricingServiceImpl implements PricingService {
               .orElse(null);
       if (list.isActive() && price != null && (before == null || price.compareTo(before) < 0)) {
         // QA-PRICE-1: a new or lower price in the plan, as deep as a deep promotion.
-        requireDeep(below(product.getSellingPrice(), price), list.getName());
+        requireDeep(below(normal, price), list.getName());
       }
       List<PriceListItem> replacement = new ArrayList<>();
       for (PriceListItem i : list.getItems()) {
@@ -1107,7 +1135,8 @@ class PricingServiceImpl implements PricingService {
    * or deeper rule), so a plan whose deep prices were approved is saved or imported again without
    * asking for them again; every price and the rule when the save switches the plan on or gives it
    * to other customers ({@code wasActive} false), as a switched-off plan prices nothing. One
-   * approval covers the save, at its deepest percent.
+   * approval covers the save, at its deepest percent. {@code normal}: the medicines' Normal prices
+   * read once they were held (QA-PRICE-5).
    */
   private void requireDeepPlan(
       String reference,
@@ -1115,7 +1144,8 @@ class PricingServiceImpl implements PricingService {
       Map<String, BigDecimal> before,
       boolean wasActive,
       BigDecimal adjustmentBefore,
-      BigDecimal adjustment) {
+      BigDecimal adjustment,
+      Map<UUID, BigDecimal> normal) {
     BigDecimal deepest = null;
     if (adjustment != null
         && adjustment.signum() < 0
@@ -1131,15 +1161,8 @@ class PricingServiceImpl implements PricingService {
                   return old == null || i.getPrice().compareTo(old) < 0;
                 })
             .toList();
-    if (!lowered.isEmpty()) {
-      Map<UUID, BigDecimal> normal =
-          products
-              .findByUidIn(lowered.stream().map(PriceListItem::getProductUid).distinct().toList())
-              .stream()
-              .collect(Collectors.toMap(Product::getUid, Product::getSellingPrice));
-      for (PriceListItem i : lowered) {
-        deepest = deeper(deepest, below(normal.get(i.getProductUid()), i.getPrice()));
-      }
+    for (PriceListItem i : lowered) {
+      deepest = deeper(deepest, below(normal.get(i.getProductUid()), i.getPrice()));
     }
     requireDeep(deepest, reference);
   }
