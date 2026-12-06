@@ -257,9 +257,18 @@ public final class Api {
 
   /** Polls until {@code value} gives something other than null, and returns it. */
   public static <T> T eventuallyValue(java.util.function.Supplier<T> value) {
+    return eventuallyValue(Duration.ofSeconds(15), value);
+  }
+
+  /**
+   * {@link #eventuallyValue(java.util.function.Supplier)} waiting up to {@code limit}: for work a
+   * background worker does one job at a time, behind what other tests queued (a slow CI runner).
+   */
+  public static <T> T eventuallyValue(Duration limit, java.util.function.Supplier<T> value) {
     java.util.concurrent.atomic.AtomicReference<T> found =
         new java.util.concurrent.atomic.AtomicReference<>();
     eventually(
+        limit,
         () -> {
           found.set(value.get());
           return found.get() != null;
@@ -269,7 +278,12 @@ public final class Api {
 
   /** Polls until the condition holds: event listeners run after commit, on their own threads. */
   public static void eventually(BooleanSupplier condition) {
-    long deadline = System.currentTimeMillis() + 15_000;
+    eventually(Duration.ofSeconds(15), condition);
+  }
+
+  /** {@link #eventually(BooleanSupplier)} waiting up to {@code limit}. */
+  public static void eventually(Duration limit, BooleanSupplier condition) {
+    long deadline = System.currentTimeMillis() + limit.toMillis();
     while (System.currentTimeMillis() < deadline) {
       if (condition.getAsBoolean()) {
         return;
@@ -281,7 +295,7 @@ public final class Api {
         return;
       }
     }
-    throw new AssertionError("condition not met within 15 seconds");
+    throw new AssertionError("condition not met within " + limit.toSeconds() + " seconds");
   }
 
   public record Response(

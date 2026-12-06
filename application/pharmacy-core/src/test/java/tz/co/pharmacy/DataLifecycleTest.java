@@ -327,6 +327,7 @@ class DataLifecycleTest extends IntegrationTest {
         third);
     String failed =
         eventuallyValue(
+            WORKER_WAIT,
             () -> {
               Api.Response r = admin.get("/api/v1/data-export/" + third).expect(200);
               return "FAILED".equals(r.string("$.data.status")) ? r.string("$.data.error") : null;
@@ -355,8 +356,15 @@ class DataLifecycleTest extends IntegrationTest {
     assertThat(gone.read("$.data.downloadUrl", String.class)).isNull();
   }
 
+  /**
+   * The export worker builds one job at a time: on a slow runner a job (or a stale one's takeover)
+   * can wait behind exports other tests queued, past the usual 15 seconds.
+   */
+  private static final java.time.Duration WORKER_WAIT = java.time.Duration.ofSeconds(60);
+
   private static Api.Response ready(Api admin, String job) {
     return eventuallyValue(
+        WORKER_WAIT,
         () -> {
           Api.Response status = admin.get("/api/v1/data-export/" + job).expect(200);
           return "READY".equals(status.string("$.data.status")) ? status : null;
