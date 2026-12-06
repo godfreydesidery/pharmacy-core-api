@@ -5152,6 +5152,14 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "noCostBatches" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "noCostQuantity" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "products" : {
             "format" : "int64",
             "type" : "integer"
@@ -7187,6 +7195,14 @@
               "$ref" : "#/components/schemas/ReceiptLineView"
             },
             "type" : "array"
+          },
+          "noCostLines" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "noCostQuantity" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "note" : {
             "type" : "string"
@@ -11174,6 +11190,9 @@
           "lineTotal" : {
             "type" : "number"
           },
+          "noCost" : {
+            "type" : "boolean"
+          },
           "productName" : {
             "type" : "string"
           },
@@ -13469,6 +13488,14 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "noCostBatches" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "noCostQuantity" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "outOfStock" : {
             "format" : "int64",
             "type" : "integer"
@@ -15041,7 +15068,7 @@
   "info" : {
     "description" : "Multi-tenant, multi-branch pharmacy management. Send Authorization: Bearer <token>, X-Tenant-Id and, on branch routes, X-Branch-Id. Successes use the envelope {success, code, message, timestamp, data}; refusals are RFC 9457 problems (application/problem+json) with a stable `reason`; a problem's type is /problems/<reason> on this server. A 401 names its scheme in WWW-Authenticate (Bearer); a 201 names what it created in Location when that has a route of its own; every answer carries X-Api-Version, this document's version. Each operation's x-scope and x-permission say who may call it. The guide is pharmacy-core-docs/contracts/api-v1.md; this document is the complete reference.",
     "title" : "Pharmacy Core API",
-    "version" : "1.10.0"
+    "version" : "1.11.0"
   },
   "openapi" : "3.1.0",
   "paths" : {
@@ -24405,7 +24432,7 @@
         "x-scope" : "TENANT"
       },
       "put" : {
-        "description" : "**Access:** scope TENANT; permission `settings.manage`.",
+        "description" : "**Access:** scope TENANT; permission `settings.manage`; a password proved in the last minutes (403 reauthentication_required).",
         "operationId" : "PaymentsHandler_saveTenantMethod",
         "parameters" : [ {
           "$ref" : "#/components/parameters/tenant"
@@ -24459,7 +24486,8 @@
         },
         "tags" : [ "payments-handler" ],
         "x-permission" : "settings.manage",
-        "x-scope" : "TENANT"
+        "x-scope" : "TENANT",
+        "x-step-up" : true
       }
     },
     "/api/v1/permissions" : {
