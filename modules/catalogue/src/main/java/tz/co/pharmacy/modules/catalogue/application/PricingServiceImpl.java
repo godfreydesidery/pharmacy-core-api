@@ -1184,8 +1184,7 @@ class PricingServiceImpl implements PricingService {
               .collect(Collectors.toMap(Product::getUid, Function.identity()));
       for (PriceListItem i : lowered) {
         Product product = byUid.get(i.getProductUid());
-        BigDecimal percent =
-            below(normal.get(i.getProductUid()), i.getPrice());
+        BigDecimal percent = below(normal.get(i.getProductUid()), i.getPrice());
         deepest = deeper(deepest, percent);
         if (product != null && deep.deep(percent)) {
           deepItems.add(new DeepItem(product, i, percent));

@@ -5232,6 +5232,9 @@
           "newPrice" : {
             "type" : "number"
           },
+          "note" : {
+            "type" : "string"
+          },
           "oldPrice" : {
             "type" : "number"
           },
