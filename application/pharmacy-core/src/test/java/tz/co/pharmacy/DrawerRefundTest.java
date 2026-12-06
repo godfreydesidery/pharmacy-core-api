@@ -408,7 +408,7 @@ class DrawerRefundTest extends IntegrationTest {
     return till.post(
             "/api/v1/approvals",
             "{\"action\":\"REFUND\",\"amount\":%s,\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"%s\"}"
-                .formatted(amount, reference, adminEmail, "Admin#2026x-strong"))
+                .formatted(amount, reference, adminEmail, "Mnazi#2026x-strong"))
         .expect(201)
         .string("$.data.token");
   }
