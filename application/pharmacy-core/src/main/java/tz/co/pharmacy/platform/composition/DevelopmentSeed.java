@@ -743,7 +743,8 @@ class DevelopmentSeed {
                     null,
                     List.of(),
                     null,
-                    null)));
+                    null,
+                    true)));
     log.info(
         "Demo tenant seeded: Afya Pharmacy (AFYA), branches HQ and MBZ;"
             + " admin@afya.co.tz / Afya#2026, cashier@afya.co.tz / Cashier#2026");

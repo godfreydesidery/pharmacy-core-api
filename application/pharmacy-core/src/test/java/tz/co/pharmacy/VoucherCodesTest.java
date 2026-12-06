@@ -407,6 +407,227 @@ class VoucherCodesTest extends IntegrationTest {
     assertThat(report.body()).doesNotContainIgnoringCase(CODE);
   }
 
+  // ------------------------------------------------------------------ chosen codes, guessing
+
+  @Test
+  @DisplayName("QA-SALES-3: a chosen code needs 8+ letters and digits, not one repeated, not a run")
+  void weakChosenCodesAreRefused() {
+    for (String[] weak :
+        new String[][] {
+          {"AAAA", "too_short"},
+          {"GIFT-7K", "too_short"},
+          {"AAAAAAAA", "one_character"},
+          {"1111-1111", "one_character"},
+          {"12345678", "sequential"},
+          {"HGFEDCBA", "sequential"},
+          {"abcdefghij", "sequential"}
+        }) {
+      Response refused =
+          manager.post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":1000}".formatted(weak[0]));
+      assertThat(refused.expect(422).string("$.reason")).as(weak[0]).isEqualTo("weak_voucher_code");
+      assertThat(refused.string("$.rule")).as(weak[0]).isEqualTo(weak[1]);
+      assertThat(refused.string("$.field")).isEqualTo("code");
+      assertThat(refused.read("$.minLength", Integer.class)).isEqualTo(8);
+    }
+    manager.post("/api/v1/vouchers", "{\"code\":\"GIFT-2Q99-7K\",\"value\":1000}").expect(201);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-SALES-3: after 5 wrong codes a cashier waits (429), even with a right code; others do not")
+  void wrongCodesAreThrottled() {
+    manager
+        .post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":3000}".formatted(CODE))
+        .expect(201);
+    String payment = "{\"method\":\"VOUCHER\",\"amount\":1000,\"reference\":\"%s\"}";
+    for (int i = 0; i < 5; i++) {
+      Response wrong = sell(cashier, 1, payment, "WRONGCODE" + i).expect(422);
+      assertThat(wrong.string("$.reason")).isEqualTo("voucher_not_found");
+    }
+    Response locked = sell(cashier, 1, payment, CODE);
+    assertThat(locked.expect(429).string("$.reason")).isEqualTo("voucher_attempts_exceeded");
+    assertThat(locked.read("$.retryAfterSeconds", Integer.class)).isPositive();
+    assertThat(locked.header("Retry-After")).isNotBlank();
+    // Another cashier at another branch is not held back.
+    sell(otherCashier, 1, payment, CODE).expect(201);
+  }
+
+  // ------------------------------------------------------------------ lost voucher
+
+  @Test
+  @DisplayName(
+      "owner: a lost voucher is voided and reissued: new code once, linked both ways, 2300 unchanged")
+  void lostVoucherIsReissued() {
+    String old =
+        manager
+            .post(
+                "/api/v1/vouchers",
+                "{\"code\":\"%s\",\"value\":10000,\"holderName\":\"Asha\"}".formatted(CODE))
+            .expect(201)
+            .string("$.data.uid");
+    sell(cashier, 1, "{\"method\":\"VOUCHER\",\"amount\":1000,\"reference\":\"%s\"}", CODE)
+        .expect(201);
+    eventually(() -> ledger("2300") == 9_000.0);
+
+    Response noReason = manager.post("/api/v1/vouchers/" + old + "/reissue", "{}").expect(422);
+    assertThat(noReason.string("$.reason")).isEqualTo("reason_required");
+    // A manager of another branch does not find it; a cashier may not reissue.
+    otherManager.post("/api/v1/vouchers/" + old + "/reissue", "{\"reason\":\"Lost\"}").expect(404);
+    cashier.post("/api/v1/vouchers/" + old + "/reissue", "{\"reason\":\"Lost\"}").expect(403);
+
+    Response reissued =
+        manager
+            .post("/api/v1/vouchers/" + old + "/reissue", "{\"reason\":\"Holder lost the card\"}")
+            .expect(201);
+    String code = reissued.string("$.data.code");
+    String uid = reissued.string("$.data.uid");
+    assertThat(code).matches("V-[A-Z2-9]{4}-[A-Z2-9]{4}");
+    assertThat(reissued.read("$.data.balance", Double.class)).isEqualTo(9_000.0);
+    assertThat(reissued.read("$.data.initialValue", Double.class)).isEqualTo(9_000.0);
+    assertThat(reissued.string("$.data.holderName")).isEqualTo("Asha");
+    assertThat(reissued.string("$.data.paidBy")).isEqualTo("REISSUE");
+    assertThat(reissued.string("$.data.replacesVoucherUid")).isEqualTo(old);
+    assertThat(reissued.body()).doesNotContain(CODE);
+
+    // The list: the old voucher void and pointing at the new one; codes masked.
+    Response list = manager.get("/api/v1/vouchers?limit=50").expect(200);
+    assertThat(list.json().read("$.data.items[?(@.uid == '%s')].status".formatted(old), List.class))
+        .containsExactly("VOID");
+    assertThat(
+            list.json()
+                .read(
+                    "$.data.items[?(@.uid == '%s')].replacedByVoucherUid".formatted(old),
+                    List.class))
+        .containsExactly(uid);
+    assertThat(list.body()).doesNotContain(CODE).doesNotContain(code);
+
+    // The old code pays nothing; the new one pays.
+    Response oldCode =
+        sell(cashier, 1, "{\"method\":\"VOUCHER\",\"amount\":1000,\"reference\":\"%s\"}", CODE);
+    assertThat(oldCode.expect(422).string("$.reason")).isEqualTo("voucher_not_active");
+    sell(cashier, 2, "{\"method\":\"VOUCHER\",\"amount\":2000,\"reference\":\"%s\"}", code)
+        .expect(201);
+    // Nothing more to reissue on the old one.
+    assertThat(
+            manager
+                .post("/api/v1/vouchers/" + old + "/reissue", "{\"reason\":\"Again\"}")
+                .expect(422)
+                .string("$.reason"))
+        .isEqualTo("voucher_not_active");
+
+    // The books: the reissue moved 9,000 inside 2300 (Dr and Cr), under the new voucher's entry;
+    // what is outstanding is what is left on the new voucher.
+    eventually(() -> ledger("2300") == 7_000.0);
+    List<Object> moved =
+        admin
+            .get("/api/v1/journal?limit=100")
+            .expect(200)
+            .json()
+            .read(
+                "$.data.items[?(@.sourceType == 'VOUCHER' && @.description =~ /.*reissued.*/)]"
+                    + ".lines[*].accountCode");
+    assertThat(moved).containsExactly("2300", "2300");
+    assertThat(admin.get("/api/v1/finance/reconciliation").expect(200).body()).doesNotContain(uid);
+
+    // Audited, with masked codes only.
+    Response audit = admin.get("/api/v1/audit?action=VOUCHER_REISSUED&limit=10").expect(200);
+    assertThat(audit.json().read("$.data.items", List.class)).hasSize(1);
+    assertThat(audit.body())
+        .contains("Holder lost the card")
+        .doesNotContainIgnoringCase(CODE)
+        .doesNotContain(code);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-SALES-7 (api#148): a return of a sale paid by a since reissued voucher refunds onto the"
+          + " voucher the customer now holds; the old one stays void at 0 and 2300 agrees")
+  void refundFollowsTheReissue() {
+    String old =
+        manager
+            .post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":5000}".formatted(CODE))
+            .expect(201)
+            .string("$.data.uid");
+    Response sold =
+        sell(cashier, 3, "{\"method\":\"VOUCHER\",\"amount\":3000,\"reference\":\"%s\"}", CODE)
+            .expect(201);
+    String sale = sold.string("$.data.uid");
+    String line = sold.string("$.data.lines[0].uid");
+
+    String first =
+        manager
+            .post("/api/v1/vouchers/" + old + "/reissue", "{\"reason\":\"Lost\"}")
+            .expect(201)
+            .string("$.data.uid");
+    // The balance moved: shown on the new voucher only.
+    assertThat(balanceOf(old)).isEqualTo(0.0);
+    assertThat(balanceOf(first)).isEqualTo(2_000.0);
+
+    String returnOne =
+        """
+        {"reason":"Changed mind","lines":[{"saleLineUid":"%s","quantity":1}]}
+        """
+            .formatted(line);
+    manager.post("/api/v1/sales/" + sale + "/returns", returnOne).expect(201);
+    assertThat(balanceOf(first)).isEqualTo(3_000.0);
+    assertThat(balanceOf(old)).isEqualTo(0.0);
+
+    // Lost again: the next refund follows the chain to the newest voucher.
+    String second =
+        manager
+            .post("/api/v1/vouchers/" + first + "/reissue", "{\"reason\":\"Lost again\"}")
+            .expect(201)
+            .string("$.data.uid");
+    manager.post("/api/v1/sales/" + sale + "/returns", returnOne).expect(201);
+    assertThat(balanceOf(second)).isEqualTo(4_000.0);
+    assertThat(balanceOf(first)).isEqualTo(0.0);
+    assertThat(balanceOf(old)).isEqualTo(0.0);
+
+    // The liability the books hold is the one active voucher's balance.
+    eventually(() -> ledger("2300") == 4_000.0);
+  }
+
+  private double balanceOf(String voucher) {
+    List<Object> balance =
+        manager
+            .get("/api/v1/vouchers?limit=50")
+            .expect(200)
+            .json()
+            .read("$.data.items[?(@.uid == '%s')].balance".formatted(voucher));
+    return Double.parseDouble(balance.getFirst().toString());
+  }
+
+  @Test
+  @DisplayName("owner: reissuing a voucher above the approval limit needs a manager")
+  void reissueAboveTheLimitNeedsApproval() {
+    String body = "{\"code\":\"%s\",\"value\":60000,\"holderName\":\"Asha\"}".formatted(CODE);
+    Response asked = manager.post("/api/v1/vouchers", body).expect(403);
+    String issuing = approve("VOUCHER", 60_000, asked.string("$.reference"));
+    String old =
+        manager
+            .post("/api/v1/vouchers", body, "X-Approval", issuing)
+            .expect(201)
+            .string("$.data.uid");
+
+    String reason = "{\"reason\":\"Lost\"}";
+    Response refused = manager.post("/api/v1/vouchers/" + old + "/reissue", reason).expect(403);
+    assertThat(refused.string("$.action")).isEqualTo("VOUCHER_REISSUE");
+    assertThat(refused.read("$.amount", Double.class)).isEqualTo(60_000.0);
+    assertThat(refused.string("$.reference")).isEqualTo("Voucher " + MASKED);
+    String token = approve("VOUCHER_REISSUE", 60_000, refused.string("$.reference"));
+    manager.post("/api/v1/vouchers/" + old + "/reissue", reason, "X-Approval", token).expect(201);
+  }
+
+  private double ledger(String code) {
+    List<Object> balance =
+        admin
+            .get("/api/v1/accounts")
+            .expect(200)
+            .json()
+            .read("$.data[?(@.code == '" + code + "')].balance");
+    return balance.isEmpty() ? 0.0 : Double.parseDouble(balance.getFirst().toString());
+  }
+
   // ------------------------------------------------------------------ helpers
 
   private Api member(String name, String role, String password, String branch) {

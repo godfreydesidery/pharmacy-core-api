@@ -121,6 +121,10 @@ class FiscalAndVatTest extends IntegrationTest {
                   .formatted(product, product.substring(0, 4), LocalDate.now().plusYears(2)))
           .expect(201);
     }
+    // Opening stock is booked by a reaction after the request (FRD-11: Dr 1200 / Cr 3050), so the
+    // books agree with the shelves once it lands; reconciliation cannot tell it is still to come
+    // (it expects opening stock postings only from a pharmacy's first one on).
+    eventually(() -> Math.abs(stockAtCost() - ledger("1200")) < 0.005);
     openingGap = stockAtCost() - ledger("1200");
   }
 
@@ -522,11 +526,11 @@ class FiscalAndVatTest extends IntegrationTest {
   @DisplayName(
       "QA-FIN-7: two quick rate changes end at the last saved rate, whatever order they finish in")
   void lastSavedRateWins() {
-    admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":100}").expect(200);
+    admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":25}").expect(200);
     admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":18}").expect(200);
     eventually(() -> rateOf(lotion) == 18.0);
 
-    // The 100% change's work finishing last, as observed on 5 Dec 2026: delivered again now, it
+    // The 25% change's work finishing last, as observed on 5 Dec 2026: delivered again now, it
     // must apply the rate the settings hold (18%), not the one it carries.
     TaxReactions reactions =
         AopTestUtils.getUltimateTargetObject(context.getBean(TaxReactions.class));
@@ -540,7 +544,7 @@ class FiscalAndVatTest extends IntegrationTest {
                 java.time.Instant.now(),
                 "test",
                 "qa-fin-7"),
-            new java.math.BigDecimal("100")));
+            new java.math.BigDecimal("25")));
     assertThat(rateOf(lotion)).isEqualTo(18.0);
     assertThat(rateOf(paracetamol)).isEqualTo(0.0);
     Response sale =

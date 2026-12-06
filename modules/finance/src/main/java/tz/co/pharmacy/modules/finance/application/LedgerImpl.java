@@ -47,6 +47,7 @@ class LedgerImpl implements Ledger {
   static final String SUPPLIER_RETURN = "SUPPLIER_RETURN";
   static final String SUPPLIER_CREDIT = "SUPPLIER_CREDIT";
   static final String STOCK_ADJUSTMENT = "STOCK_ADJUSTMENT";
+  static final String OPENING_STOCK = "OPENING_STOCK";
   static final String SALE_DEBIT_NOTE = "SALE_DEBIT_NOTE";
   static final String SUPPLIER_DEBIT_NOTE = "SUPPLIER_DEBIT_NOTE";
   static final String EXPIRY_PROVISION = "EXPIRY_PROVISION";
@@ -233,6 +234,23 @@ class LedgerImpl implements Ledger {
 
   @Override
   @Transactional
+  public void postOpeningStock(
+      UUID movementUid, String reference, UUID branchUid, LocalDate date, BigDecimal value) {
+    if (value == null || value.signum() == 0) {
+      return;
+    }
+    writer.post(
+        OPENING_STOCK,
+        movementUid,
+        "OPN-" + movementUid.toString().toUpperCase(),
+        "Opening stock: " + reference,
+        branchUid,
+        date,
+        Postings.openingStock(value));
+  }
+
+  @Override
+  @Transactional
   public void postStockAdjustment(
       java.util.UUID movementUid,
       String reference,
@@ -270,6 +288,25 @@ class LedgerImpl implements Ledger {
         branchUid,
         date,
         Postings.voucherVoided(balance));
+  }
+
+  @Override
+  @Transactional
+  public void postVoucherReissued(
+      java.util.UUID voucherUid,
+      String code,
+      String replacedCode,
+      java.util.UUID branchUid,
+      java.time.LocalDate date,
+      java.math.BigDecimal balance) {
+    writer.post(
+        VOUCHER,
+        voucherUid,
+        code,
+        "Voucher " + replacedCode + " reissued as " + code,
+        branchUid,
+        date,
+        Postings.voucherReissued(balance));
   }
 
   @Override
@@ -330,7 +367,9 @@ class LedgerImpl implements Ledger {
             opening.getMobileMoney(),
             opening.getInventory(),
             opening.getReceivables(),
-            opening.getPayables()));
+            opening.getPayables(),
+            // FRD-11: the opening stock already booked (Dr 1200 / Cr 3050) is not booked again.
+            balance(Postings.OPENING_BALANCE_EQUITY)));
     String number =
         entries
             .findBySourceTypeAndSourceUid(OPENING_BALANCE, tenant)

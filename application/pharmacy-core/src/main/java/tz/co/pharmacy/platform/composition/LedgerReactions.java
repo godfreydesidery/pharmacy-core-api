@@ -21,6 +21,7 @@ import tz.co.pharmacy.modules.finance.ports.inbound.ReceiptPosting;
 import tz.co.pharmacy.modules.finance.ports.inbound.ReturnPosting;
 import tz.co.pharmacy.modules.finance.ports.inbound.SalePosting;
 import tz.co.pharmacy.modules.inventory.events.BatchCostAveraged;
+import tz.co.pharmacy.modules.inventory.events.OpeningStockRecorded;
 import tz.co.pharmacy.modules.inventory.events.StockAdjusted;
 import tz.co.pharmacy.modules.purchasing.events.GoodsReceived;
 import tz.co.pharmacy.modules.purchasing.events.SupplierCredited;
@@ -104,6 +105,24 @@ public class LedgerReactions {
                     ledger.postVoucherVoided(
                         event.voucherUid(),
                         event.code(),
+                        event.branchUid(),
+                        localDate(event.metadata().tenantUid(), event.metadata().occurredAt()),
+                        event.balance())));
+  }
+
+  @Async
+  @TransactionalEventListener
+  public void on(tz.co.pharmacy.modules.sales.events.VoucherReissued event) {
+    EventScopes.run(
+        event.metadata(),
+        SERVICE,
+        () ->
+            once(
+                () ->
+                    ledger.postVoucherReissued(
+                        event.voucherUid(),
+                        event.code(),
+                        event.replacedCode(),
                         event.branchUid(),
                         localDate(event.metadata().tenantUid(), event.metadata().occurredAt()),
                         event.balance())));
@@ -313,6 +332,33 @@ public class LedgerReactions {
                         event.metadata().branchUid(),
                         localDate(event.metadata().tenantUid(), event.metadata().occurredAt()),
                         event.roundingValue())));
+  }
+
+  /** FRD-11, owner's decision of 6 Dec 2026: opening stock is booked as it is recorded. */
+  @Async
+  @TransactionalEventListener
+  public void on(OpeningStockRecorded event) {
+    if (event.value() == null || event.value().signum() == 0) {
+      return;
+    }
+    EventScopes.run(
+        event.metadata(),
+        SERVICE,
+        () ->
+            once(
+                () ->
+                    ledger.postOpeningStock(
+                        event.movementUid(),
+                        event.productName()
+                            + " batch "
+                            + event.batchNumber()
+                            + " × "
+                            + event.quantity()
+                            + " at "
+                            + event.unitCost().toPlainString(),
+                        event.metadata().branchUid(),
+                        localDate(event.metadata().tenantUid(), event.metadata().occurredAt()),
+                        event.value())));
   }
 
   @Async

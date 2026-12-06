@@ -23,7 +23,7 @@ needed.
 | Sign-in limits | Failures per client IP (20 in 15 min, then 15 min locked) and per unknown email (5 in 15 min), and the sign-in requests per IP (20 a minute): a sliding window per key in `platform.rate_windows`, updated by one atomic upsert per hit. Keys are stored as SHA-256 hashes (no email or IP address). Expired rows go with the nightly retention |
 | Root activity | Every request of a root administrator is one audit entry (`ROOT_ACTED_IN_TENANT` in the pharmacy, `ROOT_REQUEST` on the platform), with its status and outcome; no counting needed (Batch 10, FRD-19) |
 | Live notifications (SSE) | A new in-app message is signalled with `NOTIFY pharmacy_inapp` (payload: instance, pharmacy and user ids, no personal data). Each instance holds **one dedicated listener connection** (outside the pool, `application_name = pharmacy-signals`); the instance that holds the user's stream reads the message and the unread count from the database and pushes them. After the listener reconnects (database restart, failover), every open stream gets its current state again |
-| Undelivered internal events | Delivered again by the `event-resubmission` job (every 5 min, older than 5 min, one instance). Republishing at start-up is off (`PHARMACY_EVENTS_REPUBLISH_ON_START=false`), because a starting instance would deliver again the events the others are still delivering |
+| Undelivered internal events | Delivered again by the `event-resubmission` job (every 5 min, older than 5 min, one instance). A delivery claimed by the job (or started by a listener) and then lost is delivered again once the claim is stale (15 min), see "Stuck internal events" below. Republishing at start-up is off (`PHARMACY_EVENTS_REPUBLISH_ON_START=false`), because a starting instance would deliver again the events the others are still delivering |
 | Files | `PHARMACY_FILES_STORAGE=s3` (one bucket for all instances). Local storage is one volume and does not work with several instances |
 
 ### Per instance, on purpose
@@ -39,7 +39,7 @@ needed.
 | The edge's access cache (`PHARMACY_EDGE_ACCESS_CACHE_SECONDS`, 30 s) | A session's pharmacy (status), membership (role permissions, branches) and branch (active), so most requests run one database transaction before their handler instead of four. The session itself is checked on every request. Sign-out, a member changed or deactivated, a role or branch changed, and a pharmacy suspended, closed, reopened or erased are evicted on every instance at once: the instance evicts, then sends `NOTIFY pharmacy_edge_access` (payload `t:<tenant>`, `u:<user>` or `*`). After a listener reconnect the cache is emptied. Anything else, such as the nightly subscription run suspending an unpaid pharmacy, is seen within 30 s |
 | Requests in progress (`PHARMACY_MAX_IN_FLIGHT`, 100) | It protects **this instance's** pool and threads. One over the limit waits `PHARMACY_MAX_IN_FLIGHT_WAIT_MS` (250 ms), then gets 503 `server_busy` with `Retry-After: 2`. The live stream and the health probes are not counted |
 | The notification senders (`PHARMACY_NOTIFY_THREADS` 8, `PHARMACY_NOTIFY_QUEUE` 2,000) | Deliver messages after commit. With a full queue a dispatch is dropped (logged `NOTIFY_REJECTED`, counted `pharmacy.notifications.senders.rejected`); its messages stay QUEUED and `notification-retries` sends them within a minute |
-| The async reactions' pool (`PHARMACY_ASYNC_THREADS` 8, `PHARMACY_ASYNC_QUEUE` 10,000) | The ledger postings, read models, webhooks and notices after commit. With a full queue a reaction is refused (logged `ASYNC_REJECTED`) and its event is delivered again by `event-resubmission` |
+| The async reactions' pool (`PHARMACY_ASYNC_THREADS` 8, `PHARMACY_ASYNC_QUEUE` 10,000) | The ledger postings, read models, webhooks and notices after commit. With a full queue a reaction is refused (logged `ASYNC_REJECTED`) and its event is delivered again by `event-resubmission` (one the job had claimed itself once the claim is stale, 15 min) |
 | Stream heartbeats (25 s) | Each instance pings its own streams |
 | The export worker's poll (5 s) | Every instance polls; the claim makes each export one instance's |
 
@@ -56,6 +56,7 @@ needed.
 | `notification-retries` | every minute | one instance; each message claimed once |
 | `webhook-retries` | every minute | one instance; each delivery claimed once |
 | `event-resubmission` | every 5 min | one instance |
+| stale event claims (Spring Modulith's staleness monitor) | every minute (`PHARMACY_EVENTS_STALE_CHECK_EVERY`) | every instance (an idempotent update; not recorded) |
 | `expiry-provision` | hourly at :10; measures a pharmacy on days 1–7 of its local month, for the month before (STD-3) | one instance; one run per pharmacy and month |
 | `vat-apportionment` | hourly at :20; same days, plus the year-end true-up (STD-2) | one instance; one run per pharmacy, month and kind |
 | `data-export` | each export built | the instance that claimed it |
@@ -94,6 +95,7 @@ logged at ERROR with the stable prefix **`JOB_FAILED`**:
 | `SENTRY_DSN` | optional | The error tracker (Sentry). Off when unset; no personal data is sent (`send-default-pii=false`, no request bodies). `SENTRY_ENVIRONMENT` tells servers apart |
 | `PHARMACY_JOB_RUNS_DAYS` | `30` | How long job runs are kept |
 | `PHARMACY_EVENTS_REPUBLISH_ON_START` | `false` | Keep false with several instances |
+| `PHARMACY_EVENTS_CLAIM_STALE_AFTER` / `PHARMACY_EVENTS_STALE_CHECK_EVERY` | `PT15M` / `PT1M` | A claimed or started event delivery not finished after this long is marked FAILED and delivered again; keep it longer than the slowest listener. See "Stuck internal events" |
 | `PHARMACY_DB_STATEMENT_TIMEOUT` | `30s` | `statement_timeout` of every pooled connection. Longer statements are cancelled and the request gets 503 `database_busy`. A transaction declared with `@Transactional(timeout = ...)` raises it for itself (`SET LOCAL`). So does a scheduled job (`PHARMACY_DB_JOB_STATEMENT_TIMEOUT`, `5m`) |
 | `PHARMACY_DB_LOCK_TIMEOUT` | `5s` | `lock_timeout`. A longer lock wait fails, and the request gets 409 `busy_try_again` |
 | `PHARMACY_DB_IDLE_IN_TRANSACTION_TIMEOUT` | `60s` | `idle_in_transaction_session_timeout`. It ends a session left idle in an open transaction. It does not touch the job locks (idle outside a transaction) or the listener (outside the pool). `idle_session_timeout` is never set |
@@ -101,6 +103,29 @@ logged at ERROR with the stable prefix **`JOB_FAILED`**:
 | `PHARMACY_MAX_IN_FLIGHT` / `PHARMACY_MAX_IN_FLIGHT_WAIT_MS` | `100` / `250` | Requests in progress per instance, see above |
 | `PHARMACY_ASYNC_THREADS` / `PHARMACY_ASYNC_QUEUE` | `8` / `10000` | The async reactions' pool. Keep the threads under half of `PHARMACY_DB_POOL_SIZE` |
 | `PHARMACY_EDGE_ACCESS_CACHE_SECONDS` | `30` | The edge's access cache. `0` turns it off |
+| `PHARMACY_EDGE_TRUSTED_PROXIES` | the VPC's CIDR, e.g. `10.20.0.0/16` | The proxies whose forwarding headers (`X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`) are believed: IP addresses and CIDR blocks separated by commas, or `private` (every loopback, RFC 1918, IPv6 unique local, link-local and 100.64.0.0/10 address). Default `private` (Railway). See "Trusted proxies" below |
+| `PHARMACY_EDGE_CLIENT_IP_HEADER` | `X-Forwarded-For` | Where the client's address is read: `X-Real-IP` (default, Railway's edge writes it) or `X-Forwarded-For` (the ALB appends to it and passes a client's `X-Real-IP` through untouched, so on AWS it must be `X-Forwarded-For`) |
+| `PHARMACY_MAX_UNITS_PER_PACK` | `10000` | The largest pack link (units of the unit product in one pack); a larger one is 422 `units_per_pack_too_large` |
+
+**Trusted proxies (QA-AUTH-10, QA-OPS-5)**
+
+The API reads the client's address (sign-in records, the per-address limits) and whether the request
+came over HTTPS (the HSTS header) from forwarding headers only when the connection comes from a
+trusted proxy. A connection from anywhere else is taken as it is, whatever its headers say.
+
+| Where | `PHARMACY_EDGE_TRUSTED_PROXIES` | `PHARMACY_EDGE_CLIENT_IP_HEADER` | Why |
+|---|---|---|---|
+| Railway (today) | unset (`private`) | unset (`X-Real-IP`) | Railway's edge and its private network (the web app passing `/api` on) reach the API from private addresses; the edge writes `X-Real-IP`, replacing any copy a client sent |
+| AWS behind an ALB | the VPC's CIDR (or the ALB's subnets), e.g. `10.20.0.0/16` | `X-Forwarded-For` | The ALB connects from its subnets' addresses and appends the client to `X-Forwarded-For` (keep the ALB's `routing.http.xff_header_processing.mode` at `append`, the default); it passes a client's `X-Real-IP` through, so that header must not be read. `X-Forwarded-For` is read from the right, skipping trusted hops |
+| Local, no proxy | `private` or empty | either | With an empty list no header is believed |
+
+HSTS (`Strict-Transport-Security: max-age=31536000; includeSubDomains`) is sent on HTTPS
+responses: when the connection is TLS, or a trusted proxy says `X-Forwarded-Proto: https` (the
+ALB's HTTPS listener and Railway's edge both do). Plain HTTP responses carry none.
+
+Railway still serves the API on its own public domain (`*.up.railway.app`) beside the web app's
+`/api`. Removing that public domain, so that the API is reached only through the web app, is an
+infrastructure change (Railway settings), not done by the API.
 
 **Database (RDS PostgreSQL)**
 
@@ -137,6 +162,51 @@ logged at ERROR with the stable prefix **`JOB_FAILED`**:
     `HTTPCode_Target_5XX_Count`).
 - Traces are not emitted by the API. If they are wanted, add the OpenTelemetry Java agent to the
   task (`JAVA_TOOL_OPTIONS=-javaagent:...`) sending OTLP to the same ADOT collector; no code change.
+
+## Stuck internal events (QA-EVT-1)
+
+Every reaction to an event (a sale's ledger posting, read models, notices, webhooks, fiscal receipt)
+is a row of `platform.event_publication` until it has run (`completion_date` set, status
+`COMPLETED`). One that is not finished is delivered again:
+
+| Status of an incomplete row | Meaning | Delivered again by |
+|---|---|---|
+| `PUBLISHED` | Never ran: the queue refused it (`ASYNC_REJECTED`), or the instance stopped first | the next `event-resubmission` run once 5 min old |
+| `FAILED` | Its listener threw, or a stale claim (below) | the next `event-resubmission` run |
+| `RESUBMITTED` | Claimed by `event-resubmission` and handed to its listener | nothing while it runs; if lost (instance killed, queue full), Spring Modulith's staleness monitor marks it `FAILED` once its last resubmission is 15 min old (`PHARMACY_EVENTS_CLAIM_STALE_AFTER`), and the next run delivers it |
+| `PROCESSING` | Its listener started | the same: `FAILED` after 15 min, then delivered |
+
+So a lost delivery is delivered again within about 15 + 1 + 5 minutes. The listeners are idempotent
+per event (the journal posts each source once; the read models keep a processed-event marker; a
+notice and a webhook delivery are keyed by the event), so a second delivery adds nothing. Before
+QA-EVT-1 a lost `RESUBMITTED` row waited for good, and the health `ledger` stayed DOWN.
+
+**After a deploy, and when the health `ledger` is DOWN**, look read-only (the owner or the
+application role):
+
+```sql
+select status, count(*) from platform.event_publication where completion_date is null group by 1;
+```
+
+Expected: no row, or a few `PUBLISHED` / `PROCESSING` rows of the last minutes (deliveries in
+progress). After a burst of `ASYNC_REJECTED` there may be many `PUBLISHED` rows; they drain at the
+next runs. `RESUBMITTED` or `PROCESSING` rows older than 20 minutes, or `FAILED` rows that stay
+after two `event-resubmission` runs, are not expected. To see which:
+
+```sql
+select listener_id, status, completion_attempts, publication_date, last_resubmission_date
+  from platform.event_publication
+ where completion_date is null
+ order by publication_date
+ limit 50;
+```
+
+Rows `RESUBMITTED` older than 15 minutes on the first look after this deploy are claims lost
+before it; the staleness monitor marks them `FAILED` within a minute of the start and the next run
+(at most 5 min later) delivers them, so look again 10 minutes later: they should be gone, and the
+health `ledger` back UP. A `FAILED` row that comes back after every run is a listener that keeps
+failing: its error is in the log (`An async reaction ... failed`) and the job runs
+(`GET /api/v1/platform/jobs`).
 
 ## Audit default partition (OPS-18)
 

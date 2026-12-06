@@ -32,7 +32,9 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  * <p>The approval covers only the request it was given for (QA-APPR-1): the action, the {@code
  * reference} the refusal named (the sale, document or holder), the branch the request is made in,
  * the person asking, and an amount up to the one approved. The manager's password check runs
- * outside a transaction so that a wrong one stays counted (QA-AUTH-3).
+ * outside a transaction so that a wrong one stays counted (QA-AUTH-3). A tenant-wide pricing
+ * approval (DEEP_PRICE, DEEP_PROMOTION) asked with no branch needs an approver who works at every
+ * branch (403 all_branches_required; #131).
  */
 @RestController
 @RequestMapping("/api/v1/approvals")
@@ -66,8 +68,15 @@ public class ApprovalHandler {
       throw Refusal.invalid("invalid_amount", "amount cannot be negative.", "amount");
     }
     String reference = Checks.optionalText(given.reference(), "reference", ApprovalReference.MAX);
+    // #131: a tenant-wide pricing approval asked with no branch needs an approver who works at
+    // every branch.
     Approvers.Approver approver =
-        approvers.verify(given.login(), given.password(), given.code(), EdgeFilter.client(request));
+        approvers.verify(
+            given.login(),
+            given.password(),
+            given.code(),
+            EdgeFilter.client(request),
+            ApprovalActions.needsAllBranches(action));
     Approvals.Granted granted =
         writes.execute(
             status ->

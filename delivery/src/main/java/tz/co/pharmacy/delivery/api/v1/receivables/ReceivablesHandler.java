@@ -103,7 +103,8 @@ public class ReceivablesHandler {
                 body.date(),
                 body.allocateTo() == null ? List.of() : body.allocateTo(),
                 body.currency(),
-                body.exchangeRate())),
+                body.exchangeRate(),
+                Boolean.TRUE.equals(body.deposit()))),
         "Payment received");
   }
 
@@ -147,7 +148,13 @@ public class ReceivablesHandler {
       BigDecimal openingBalance,
       Page<EntryView> entries) {}
 
-  /** {@code currency} defaults to the base; {@code exchangeRate} to the day's rate. */
+  /**
+   * {@code currency} defaults to the base; {@code exchangeRate} to the day's rate. {@code method}
+   * is required (422 payment_method_required). More than the customer owes is refused (422
+   * payment_exceeds_balance, members balance, amount, excess, currency) unless {@code deposit} is
+   * true: the rest stays on the account as credit, with a manager's approval above the approval
+   * limit (403 approval_required, action CUSTOMER_DEPOSIT, amount the excess).
+   */
   public record PaymentRequest(
       UUID customerUid,
       BigDecimal amount,
@@ -156,7 +163,8 @@ public class ReceivablesHandler {
       LocalDate date,
       List<UUID> allocateTo,
       String currency,
-      BigDecimal exchangeRate) {}
+      BigDecimal exchangeRate,
+      Boolean deposit) {}
 
   public record HoldRequest(Boolean onHold, String reason) {}
 

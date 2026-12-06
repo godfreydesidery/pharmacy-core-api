@@ -43,6 +43,8 @@ class VouchersImpl implements Vouchers {
   private final SalesCurrencies currencies;
   private final tz.co.pharmacy.platform.approval.Approvals approvals;
   private final ShiftsImpl shifts;
+  private final tz.co.pharmacy.platform.persistence.audit.AuditLog audit;
+  private final VoucherAttempts attempts;
 
   @Override
   @Transactional
@@ -71,8 +73,11 @@ class VouchersImpl implements Vouchers {
       do {
         code = generated();
       } while (vouchers.existsByCodeIgnoreCase(code));
-    } else if (vouchers.existsByCodeIgnoreCase(code)) {
-      throw Refusal.conflict("duplicate_voucher", "A voucher with code " + code + " exists.");
+    } else {
+      requireStrong(code);
+      if (vouchers.existsByCodeIgnoreCase(code)) {
+        throw Refusal.conflict("duplicate_voucher", "A voucher with code " + code + " exists.");
+      }
     }
     UUID branch = ExecutionContext.current().map(f -> f.branchUid()).orElse(null);
     Voucher voucher =
@@ -156,6 +161,84 @@ class VouchersImpl implements Vouchers {
     return view(voucher);
   }
 
+  @Override
+  @Transactional
+  public VoucherView reissue(UUID uid, String reason) {
+    String why = Checks.optionalText(reason, "reason", 500);
+    if (why == null) {
+      throw Refusal.invalid(
+          "reason_required", "Say why the voucher is reissued (a reason is required).", "reason");
+    }
+    Voucher lost = visibleForChange(uid);
+    String lostCode = VoucherIssued.masked(lost.getCode());
+    if (!"ACTIVE".equals(lost.getStatus())) {
+      throw Refusal.invalid(
+          "voucher_not_active",
+          "Voucher " + lostCode + " is no longer active; there is nothing to reissue.",
+          "uid");
+    }
+    if (lost.getExpiresOn() != null && lost.getExpiresOn().isBefore(calendar.today())) {
+      throw Refusal.invalid(
+          "voucher_expired", "Voucher " + lostCode + " has expired; it cannot be reissued.", "uid");
+    }
+    BigDecimal balance = Amounts.money(lost.getBalance());
+    // The balance moves to a new bearer code: above the approval limit a manager approves it.
+    approvals.require(
+        tz.co.pharmacy.platform.approval.ApprovalActions.VOUCHER_REISSUE,
+        balance,
+        "Voucher " + lostCode);
+    String code;
+    do {
+      code = generated();
+    } while (vouchers.existsByCodeIgnoreCase(code));
+    Voucher replacement = vouchers.save(Voucher.reissueOf(lost, code));
+    lost.replacedBy(replacement);
+    vouchers.flush();
+    String newCode = VoucherIssued.masked(replacement.getCode());
+    events.publish(
+        "voucher.reissued",
+        meta ->
+            new tz.co.pharmacy.modules.sales.events.VoucherReissued(
+                meta,
+                replacement.getUid(),
+                newCode,
+                lost.getUid(),
+                lostCode,
+                replacement.getBranchUid(),
+                balance,
+                why));
+    java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
+    details.put("voucher", lostCode);
+    details.put("voucherUid", String.valueOf(lost.getUid()));
+    details.put("reissuedAs", newCode);
+    details.put("reissuedAsUid", String.valueOf(replacement.getUid()));
+    details.put("balance", balance);
+    details.put("reason", why);
+    audit.record(
+        "VOUCHER_REISSUED",
+        "Voucher",
+        lost.getUid(),
+        java.util.Map.of("status", "ACTIVE", "code", lostCode),
+        details);
+    // The one answer that carries the new code in full, as for a voucher sold.
+    return view(replacement, replacement.getCode());
+  }
+
+  /** The voucher, locked; another branch's voucher is not found for a user limited to one. */
+  private Voucher visibleForChange(UUID uid) {
+    Voucher voucher =
+        vouchers
+            .lockByUid(Checks.required(uid, "uid"))
+            .orElseThrow(() -> Refusal.notFound("voucher_not_found", "No such voucher."));
+    UUID branch = ExecutionContext.branchUid().orElse(null);
+    if (branch != null
+        && voucher.getBranchUid() != null
+        && !branch.equals(voucher.getBranchUid())) {
+      throw Refusal.notFound("voucher_not_found", "No such voucher.");
+    }
+    return voucher;
+  }
+
   /**
    * Spends {@code amount} of the voucher named by {@code code} at the till; 422 voucher_not_found,
    * voucher_not_active, voucher_expired or voucher_short.
@@ -165,11 +248,16 @@ class VouchersImpl implements Vouchers {
     if (code == null || code.isBlank()) {
       throw Refusal.invalid("voucher_code_required", "Enter the voucher code.", field);
     }
+    // QA-SALES-3: a cashier who typed too many unknown codes waits, whatever this one is.
+    attempts.requireAllowed(field);
     Voucher voucher =
         vouchers
             .lockByCode(code.trim())
             .orElseThrow(
-                () -> Refusal.invalid("voucher_not_found", "No voucher " + code + ".", field));
+                () -> {
+                  attempts.wrongCode();
+                  return Refusal.invalid("voucher_not_found", "No voucher " + code + ".", field);
+                });
     if (!"ACTIVE".equals(voucher.getStatus())) {
       throw Refusal.invalid(
           "voucher_not_active",
@@ -205,7 +293,11 @@ class VouchersImpl implements Vouchers {
     voucher.spend(Amounts.money(amount));
   }
 
-  /** Puts {@code amount} back on the voucher named by {@code code}: a refund of a sale it paid. */
+  /**
+   * Puts {@code amount} back on the voucher named by {@code code}: a refund of a sale it paid. A
+   * voucher since lost and reissued is credited through its replacement, the one the customer now
+   * holds (QA-SALES-7, api#148), following the chain if that one was reissued too.
+   */
   @Transactional
   void creditBack(String code, BigDecimal amount) {
     Voucher voucher =
@@ -215,7 +307,65 @@ class VouchersImpl implements Vouchers {
                 () ->
                     Refusal.invalid(
                         "voucher_not_found", "No voucher " + code + ".", "refundMethod"));
+    // A chain is a few links at most; the bound only guards against a loop in bad data.
+    for (int hops = 0; voucher.getReplacedByVoucherUid() != null && hops < 100; hops++) {
+      UUID next = voucher.getReplacedByVoucherUid();
+      voucher =
+          vouchers
+              .lockByUid(next)
+              .orElseThrow(
+                  () ->
+                      Refusal.invalid(
+                          "voucher_not_found", "No voucher " + code + ".", "refundMethod"));
+    }
     voucher.refunded(Amounts.money(amount));
+  }
+
+  /** The shortest code a person may choose for a voucher (QA-SALES-3, api#105). */
+  static final int MIN_CODE_LENGTH = 8;
+
+  /**
+   * A code chosen by hand must not be easy to guess (QA-SALES-3, owner's decision of 6 Dec 2026):
+   * at least {@link #MIN_CODE_LENGTH} letters and digits, not one character repeated ({@code
+   * AAAAAAAA}), not a run up or down ({@code 12345678}, {@code HGFEDCBA}). Otherwise 422 {@code
+   * weak_voucher_code} on {@code code}, with {@code rule} (too_short, one_character, sequential)
+   * and {@code minLength}. Dashes and spaces are kept in the code but not counted.
+   */
+  static void requireStrong(String code) {
+    String letters = code.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+    String rule = null;
+    String detail = null;
+    if (letters.length() < MIN_CODE_LENGTH) {
+      rule = "too_short";
+      detail =
+          "A voucher code needs at least "
+              + MIN_CODE_LENGTH
+              + " letters and digits; leave it"
+              + " empty to have one made.";
+    } else if (letters.chars().distinct().count() == 1) {
+      rule = "one_character";
+      detail = "A voucher code cannot be one character repeated; leave it empty to have one made.";
+    } else if (run(letters, 1) || run(letters, -1)) {
+      rule = "sequential";
+      detail =
+          "A voucher code cannot be a run of letters or digits (such as 12345678); leave it empty"
+              + " to have one made.";
+    }
+    if (rule != null) {
+      throw Refusal.invalid("weak_voucher_code", detail, "code")
+          .with("rule", rule)
+          .with("minLength", MIN_CODE_LENGTH);
+    }
+  }
+
+  /** Whether each character is the one before it plus {@code step}. */
+  private static boolean run(String letters, int step) {
+    for (int i = 1; i < letters.length(); i++) {
+      if (letters.charAt(i) - letters.charAt(i - 1) != step) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private String generated() {
@@ -250,6 +400,8 @@ class VouchersImpl implements Vouchers {
         v.getPaidBy(),
         v.getStatus(),
         v.getCreatedAt(),
-        v.getCreatedBy());
+        v.getCreatedBy(),
+        v.getReplacesVoucherUid(),
+        v.getReplacedByVoucherUid());
   }
 }

@@ -55,7 +55,7 @@ class ReceivableAccountRaceTest extends IntegrationTest {
                                 "/api/v1/receivables/payments",
                                 """
                                 {"customerUid":"%s","amount":1000,"method":"CASH",
-                                 "reference":"RACE-%d"}
+                                 "reference":"RACE-%d","deposit":true}
                                 """
                                     .formatted(customer, i))))
             .toList()

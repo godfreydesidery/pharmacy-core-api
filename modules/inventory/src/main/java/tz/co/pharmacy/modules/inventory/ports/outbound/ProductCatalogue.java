@@ -15,4 +15,12 @@ public interface ProductCatalogue {
    * follows the class the catalogue holds at that moment.
    */
   String schedule(UUID productUid);
+
+  /**
+   * #137: the highest Normal selling price the product had within {@code within} up to now (its
+   * price now and its price history), or null when unknown. Read live.
+   */
+  default java.math.BigDecimal highestNormalPrice(UUID productUid, java.time.Duration within) {
+    return null;
+  }
 }

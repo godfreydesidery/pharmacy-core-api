@@ -97,10 +97,29 @@ public class Refusal extends RuntimeException {
         Math.max(1, retryAfterSeconds));
   }
 
+  /**
+   * 429 with a reason of its own (such as {@code voucher_attempts_exceeded}) and the input it is
+   * about; retry after {@code retryAfterSeconds}.
+   */
+  public static Refusal tooManyRequests(
+      String reason, String detail, String field, long retryAfterSeconds) {
+    return new Refusal(
+        RefusalKind.TOO_MANY_REQUESTS, reason, detail, field, Math.max(1, retryAfterSeconds));
+  }
+
   /** 503: the server is at its limit of work in progress; retry after {@code retryAfterSeconds}. */
   public static Refusal unavailable(String reason, String detail, long retryAfterSeconds) {
     return new Refusal(
         RefusalKind.SERVICE_UNAVAILABLE, reason, detail, null, Math.max(1, retryAfterSeconds));
+  }
+
+  /**
+   * 409: another request holds what this one needs and it gave up waiting (such as {@code
+   * prices_busy}); nothing was written, and the same request may succeed after {@code
+   * retryAfterSeconds}.
+   */
+  public static Refusal busy(String reason, String detail, long retryAfterSeconds) {
+    return new Refusal(RefusalKind.CONFLICT, reason, detail, null, Math.max(1, retryAfterSeconds));
   }
 
   public Long retryAfterSeconds() {

@@ -338,6 +338,28 @@ class ImportEngine {
     return planned.stream().map(Planned::plan).toList();
   }
 
+  /** QA-PRICE-7: another price save holds the file's medicines (catalogue's 409 prices_busy). */
+  private static final String PRICES_BUSY = "prices_busy";
+
+  private static final String PRICES_BUSY_SW =
+      "Mabadiliko mengine ya bei ya dawa hizi bado yanahifadhiwa. Jaribu tena baada ya muda mfupi.";
+
+  /** Whether a failure is, somewhere in its causes, a lock lost to another transaction. */
+  private static boolean lostLock(Throwable failure) {
+    for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+      if (t instanceof org.springframework.dao.PessimisticLockingFailureException) {
+        return true;
+      }
+      if (t instanceof java.sql.SQLException sql) {
+        String state = sql.getSQLState();
+        if ("40P01".equals(state) || "40001".equals(state) || "55P03".equals(state)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /** A refusal as a problem on its row, in the column its field belongs to. */
   private static ImportProblem problem(
       Integer row, RuntimeException failure, Map<String, ImportColumn> columns, boolean swahili) {
@@ -353,7 +375,24 @@ class ImportEngine {
                   .orElse(null);
       // An approval_required keeps what to approve (QA-IMP-1), so the client can ask for it.
       return new ImportProblem(
-          row, heading, refusal.reason(), refusal.getMessage(), ImportApproval.of(refusal));
+          row,
+          heading,
+          refusal.reason(),
+          swahili && PRICES_BUSY.equals(refusal.reason()) ? PRICES_BUSY_SW : refusal.getMessage(),
+          ImportApproval.of(refusal));
+    }
+    if (lostLock(failure)) {
+      // QA-PRICE-7: another save held the same records past the lock timeout; nothing was saved,
+      // and the same file goes through once it commits.
+      log.info("import row {} lost a lock: {}", row, failure.getMessage());
+      return new ImportProblem(
+          row,
+          null,
+          "busy_try_again",
+          swahili
+              ? "Mabadiliko mengine ya rekodi hizi bado yanahifadhiwa. Jaribu tena baada ya muda"
+                  + " mfupi."
+              : "Another change to the same records is still saving. Try again in a moment.");
     }
     log.warn("import row {} failed", row, failure);
     return new ImportProblem(

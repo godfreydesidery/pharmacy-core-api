@@ -26,7 +26,10 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * to wait or to run the reaction itself, as it may still hold its own connection. Nothing is lost,
  * since every {@code @Async} reaction is a {@code @TransactionalEventListener} whose event stays an
  * incomplete publication in the event registry until it ran; the {@code event-resubmission} job
- * delivers it again (every 5 minutes, one instance).
+ * delivers it again (every 5 minutes, one instance). A reaction the job itself handed over and that
+ * is refused stays claimed (RESUBMITTED), which Spring Modulith never claims again as it is: it is
+ * delivered again once the claim is stale ({@code pharmacy.events.claim-stale-after}, 15 minutes:
+ * the staleness monitor marks it FAILED), by the next run (QA-EVT-1).
  *
  * <p>On shutdown the pool stops taking work and finishes what it is running, for at most {@code
  * pharmacy.async.shutdown-wait} seconds (20); what was still queued is delivered again the same
@@ -59,8 +62,10 @@ public class AsyncExecution {
         (task, pool) -> {
           long count = rejected.incrementAndGet();
           LOG.warn(
-              "{} the reactions' queue is full ({} queued, {} threads); the event is delivered"
-                  + " again by the event-resubmission job (rejected so far: {})",
+              "{} the reactions' queue is full ({} queued, {} threads); the event stays"
+                  + " incomplete and the event-resubmission job delivers it again (a delivery"
+                  + " the job had claimed itself once the claim is stale,"
+                  + " pharmacy.events.claim-stale-after) (rejected so far: {})",
               REJECTED_PREFIX,
               pool.getQueue().size(),
               pool.getMaximumPoolSize(),

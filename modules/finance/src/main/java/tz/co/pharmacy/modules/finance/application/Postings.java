@@ -43,6 +43,12 @@ final class Postings {
   static final String FORFEITED_VOUCHERS = "4200";
   static final String OWNERS_EQUITY = "3000";
 
+  /**
+   * FRD-11, owner's decision of 6 Dec 2026: opening stock is booked as it is recorded, Dr 1200 / Cr
+   * 3050; the opening balances later move it into owner's equity (3000).
+   */
+  static final String OPENING_BALANCE_EQUITY = "3050";
+
   private Postings() {}
 
   /**
@@ -164,6 +170,11 @@ final class Postings {
   /**
    * Opening balances: Dr cash, bank, mobile money, inventory and receivables / Cr payables; owner's
    * equity takes the difference (Cr when positive, Dr when the pharmacy owes more than it holds).
+   *
+   * <p>{@code inventoryBooked} is the opening stock already in the books (the credit balance of
+   * 3050, FRD-11): that part of {@code inventory} is not debited to 1200 again but cleared from
+   * 3050 into owner's equity; only the rest (opening stock recorded before it was booked, by a
+   * pharmacy from before 6 Dec 2026) is debited to 1200.
    */
   static List<Line> opening(
       BigDecimal cash,
@@ -171,12 +182,15 @@ final class Postings {
       BigDecimal mobileMoney,
       BigDecimal inventory,
       BigDecimal receivables,
-      BigDecimal payables) {
+      BigDecimal payables,
+      BigDecimal inventoryBooked) {
     List<Line> lines = new ArrayList<>();
+    BigDecimal cleared = money(inventory).min(money(inventoryBooked).max(Amounts.ZERO));
     debit(lines, CASH, cash);
     debit(lines, BANK, bank);
     debit(lines, MOBILE_MONEY, mobileMoney);
-    debit(lines, INVENTORY, inventory);
+    debit(lines, INVENTORY, money(inventory).subtract(cleared));
+    debit(lines, OPENING_BALANCE_EQUITY, cleared);
     debit(lines, RECEIVABLE, receivables);
     credit(lines, PAYABLE, payables);
     BigDecimal equity =
@@ -187,6 +201,17 @@ final class Postings {
             .add(money(receivables))
             .subtract(money(payables));
     credit(lines, OWNERS_EQUITY, equity);
+    return balanced(lines);
+  }
+
+  /**
+   * Opening stock at the batch's cost (FRD-11, owner's decision of 6 Dec 2026): Dr 1200 inventory /
+   * Cr 3050 opening balance equity.
+   */
+  static List<Line> openingStock(BigDecimal value) {
+    List<Line> lines = new ArrayList<>();
+    debit(lines, INVENTORY, value);
+    credit(lines, OPENING_BALANCE_EQUITY, value);
     return balanced(lines);
   }
 
@@ -294,6 +319,18 @@ final class Postings {
     List<Line> lines = new ArrayList<>();
     debit(lines, paymentAccount(paidBy), value);
     credit(lines, VOUCHERS, value);
+    return balanced(lines);
+  }
+
+  /**
+   * A lost voucher reissued under a new code (owner's decision of 6 Dec 2026): Dr 2300 for the lost
+   * voucher's balance / Cr 2300 for the new voucher's. The liability is the same money owed to the
+   * same holder, so 2300 does not move; the entry records the move from one voucher to the other.
+   */
+  static List<Line> voucherReissued(BigDecimal balance) {
+    List<Line> lines = new ArrayList<>();
+    debit(lines, VOUCHERS, balance);
+    credit(lines, VOUCHERS, balance);
     return balanced(lines);
   }
 

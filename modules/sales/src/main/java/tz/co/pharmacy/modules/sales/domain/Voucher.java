@@ -29,6 +29,15 @@ public class Voucher extends TenantEntity {
   /** Where it was sold (null for vouchers sold before branches were recorded). */
   private UUID branchUid;
 
+  /** The lost voucher this one was reissued for, or null (owner's decision of 6 Dec 2026). */
+  private UUID replacesVoucherUid;
+
+  /** The voucher this one was reissued as when it was lost, or null. */
+  private UUID replacedByVoucherUid;
+
+  /** What {@link #paidBy} says of a reissued voucher: no money came in for it. */
+  public static final String REISSUED = "REISSUE";
+
   public Voucher(
       String code,
       BigDecimal value,
@@ -69,5 +78,32 @@ public class Voucher extends TenantEntity {
 
   public void voided() {
     this.status = "VOID";
+  }
+
+  /**
+   * A new voucher for what is left on {@code lost}: its balance, expiry, holder and branch, under a
+   * new code. Nothing was paid for it ({@link #REISSUED}), so no shift counts its cash.
+   */
+  public static Voucher reissueOf(Voucher lost, String code) {
+    Voucher voucher =
+        new Voucher(
+            code,
+            lost.getBalance(),
+            lost.getExpiresOn(),
+            lost.getHolderName(),
+            REISSUED,
+            lost.getBranchUid());
+    voucher.replacesVoucherUid = lost.getUid();
+    return voucher;
+  }
+
+  /**
+   * Voided because it was lost, and reissued as {@code replacement}: its balance moved to the
+   * replacement, so none is left here (QA-SALES-7, api#148: shown once, not on both).
+   */
+  public void replacedBy(Voucher replacement) {
+    this.status = "VOID";
+    this.replacedByVoucherUid = replacement.getUid();
+    this.balance = Amounts.money(BigDecimal.ZERO);
   }
 }

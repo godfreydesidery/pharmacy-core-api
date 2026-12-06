@@ -25,13 +25,18 @@ public interface PriceListItemRepository extends JpaRepository<PriceListItem, Lo
   List<PriceListItem> itemsOfProduct(@Param("product") java.util.UUID productUid);
 
   /**
-   * Per product of these: its lowest price in any switched-on plan, every quantity break (rows of
-   * product uid, price; QA-PRICE-3).
+   * Per product of these: its lowest price in any switched-on plan in its dates on {@code day},
+   * every quantity break (rows of product uid, price; QA-PRICE-3). A plan whose dates have passed
+   * or not started is left out (the owner's decision of 6 Dec 2026).
    */
   @Query(
       "select i.productUid, min(i.price) from PriceListItem i where i.priceList.active = true"
+          + " and (i.priceList.validFrom is null or i.priceList.validFrom <= :day)"
+          + " and (i.priceList.validTo is null or i.priceList.validTo >= :day)"
           + " and i.productUid in :products group by i.productUid")
-  List<Object[]> lowestActiveOf(@Param("products") Collection<java.util.UUID> products);
+  List<Object[]> lowestActiveOf(
+      @Param("products") Collection<java.util.UUID> products,
+      @Param("day") java.time.LocalDate day);
 
   /** Per plan (its id): how many prices it holds and for how many products. */
   @Query(

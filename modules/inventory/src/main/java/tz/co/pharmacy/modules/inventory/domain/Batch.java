@@ -3,9 +3,9 @@ package tz.co.pharmacy.modules.inventory.domain;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -40,31 +40,14 @@ public class Batch extends TenantEntity {
   }
 
   /**
-   * Takes in {@code quantity} more units bought at {@code cost} each while {@code onHand} units of
-   * the batch are held (on the shelves of every branch and in transit between them): the batch's
-   * cost becomes the weighted average of the two, to the cent. Returns how far the stock's value at
-   * the new cost differs from what it was worth plus what was paid, which is the cent rounding of
-   * the average or of a cost given to more than cents (a foreign price at the receipt's rate); the
-   * books post it as a stock adjustment so they keep matching the stock at cost.
+   * The owner's decision of 6 Dec 2026: the one cost at which the {@code held} units of the batch
+   * (on the shelves of every branch and in transit between them) and {@code quantity} more worth
+   * {@code value} together are worth exactly what they were, to {@code scale} decimals; empty when
+   * the weighted average falls between two minor units. The same cost always averages exactly. A
+   * receipt never re-costs a batch by rounding, so no gain or loss is ever posted for it.
    */
-  public BigDecimal receive(long onHand, int quantity, BigDecimal cost) {
-    return receiveValue(onHand, quantity, cost.multiply(BigDecimal.valueOf(quantity)));
-  }
-
-  /**
-   * As {@link #receive}, for units that came in worth {@code value} together (a foreign receipt's
-   * line in base). With nothing held the batch takes the value shared over the units. A break bulk,
-   * repack or compound never comes here: its output is costed exactly ({@link CostShare}, {@link
-   * #costAt}).
-   */
-  public BigDecimal receiveValue(long onHand, int quantity, BigDecimal value) {
-    long held = Math.max(onHand, 0);
-    BigDecimal heldValue = unitCost.multiply(BigDecimal.valueOf(held));
-    BigDecimal units = BigDecimal.valueOf(held + quantity);
-    BigDecimal averaged =
-        Amounts.money(heldValue.add(value).divide(units, 10, RoundingMode.HALF_UP));
-    unitCost = averaged;
-    return Amounts.money(averaged.multiply(units).subtract(heldValue).subtract(value));
+  public Optional<BigDecimal> averagedWith(long held, int quantity, BigDecimal value, int scale) {
+    return CostShare.average(unitCost, Math.max(held, 0), value, quantity, scale);
   }
 
   /**

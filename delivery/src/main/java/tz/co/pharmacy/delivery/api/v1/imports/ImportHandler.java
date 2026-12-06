@@ -24,7 +24,7 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  * {@link ImportReport}: the rows read, what they add and change, and every problem by row and
  * column. Each takes the permission of adding the record by hand.
  *
- * <p>Changes a manager must approve (deep prices, DEEP_PROMOTION; products whose dispensing class
+ * <p>Changes a manager must approve (deep prices, DEEP_PRICE; products whose dispensing class
  * changes, SCHEDULE_CHANGE; opening stock in a branch that has traded, LATE_OPENING_STOCK) are not
  * a 403: the report lists them as {@code approval_required} problems, each with its {@code
  * approval} ({@code action}, {@code amount}, {@code reference}, {@code branchUid}, {@code

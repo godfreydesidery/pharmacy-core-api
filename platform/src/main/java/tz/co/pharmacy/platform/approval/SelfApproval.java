@@ -11,4 +11,21 @@ public interface SelfApproval {
 
   /** Whether the current actor may approve their own request in this pharmacy and branch. */
   boolean allowed();
+
+  /**
+   * {@link #allowed()} for {@code action}: a tenant-wide pricing action asked with no branch (#131,
+   * {@link ApprovalActions#needsAllBranches}) counts only the approvers who work at every branch.
+   */
+  default boolean allowed(String action) {
+    return allowed();
+  }
+
+  /**
+   * Whether {@code approver} works at every branch of this pharmacy: an approval of a price that
+   * applies at every branch is used only then, whatever branch the request named (QA-APPR-3,
+   * api#149). False when unknown.
+   */
+  default boolean worksAtEveryBranch(java.util.UUID approver) {
+    return false;
+  }
 }

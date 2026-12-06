@@ -111,6 +111,23 @@ public class Approvals {
    */
   public Optional<Approver> require(
       String action, BigDecimal amount, String reference, List<String> items) {
+    return require(action, amount, reference, items, false);
+  }
+
+  /**
+   * {@link #require(String, BigDecimal, String, List)} for a change that applies at every branch (a
+   * Normal Sale price, a plan or price list, a promotion for every branch): the approval is used
+   * only when the manager who gave it works at every branch, whatever branch the request named
+   * (QA-APPR-3, api#149; the owner's decision of 6 Dec 2026, #131). Otherwise 403 {@code
+   * all_branches_required}, and the approval stays unused.
+   */
+  public Optional<Approver> requireAtEveryBranch(
+      String action, BigDecimal amount, String reference, List<String> items) {
+    return require(action, amount, reference, items, true);
+  }
+
+  private Optional<Approver> require(
+      String action, BigDecimal amount, String reference, List<String> items, boolean everyBranch) {
     if (!needed(action, amount)) {
       return Optional.empty();
     }
@@ -127,7 +144,7 @@ public class Approvals {
               .with("action", action)
               .with("amount", value)
               .with("reference", reference)
-              .with("selfApproval", selfApprovalAllowed());
+              .with("selfApproval", selfApprovalAllowed(action));
       needed = listing(needed, items);
       if (ApprovalContext.collected(needed)) {
         // A dry run (an import's check): noted, and the run goes on to find the others.
@@ -140,6 +157,9 @@ public class Approvals {
     List<Map<String, Object>> used = List.of();
     // A request may carry several approvals (one per action it needs); use the one for this.
     for (String token : tokens) {
+      if (everyBranch) {
+        requireEveryBranchApprover(token, action, value, requester, reference, branch);
+      }
       used =
           jdbc.queryForList(
               // QA-APPR-1: the approval is used only for what it was given for: the same action,
@@ -186,7 +206,7 @@ public class Approvals {
                 .with("action", action)
                 .with("amount", value)
                 .with("reference", reference)
-                .with("selfApproval", selfApprovalAllowed());
+                .with("selfApproval", selfApprovalAllowed(action));
         throw listing(also, items);
       }
       Refusal invalid =
@@ -197,7 +217,7 @@ public class Approvals {
               .with("action", action)
               .with("amount", value)
               .with("reference", reference)
-              .with("selfApproval", selfApprovalAllowed());
+              .with("selfApproval", selfApprovalAllowed(action));
       throw listing(invalid, items);
     }
     Map<String, Object> details = new LinkedHashMap<>();
@@ -218,6 +238,49 @@ public class Approvals {
   }
 
   /**
+   * QA-APPR-3 (api#149): refuses (403 all_branches_required) when {@code token} would be used here
+   * but was given by a manager who does not work at every branch. Checked before the approval is
+   * used, so a refused one is not spent. A token that would not match is left to the use.
+   */
+  private void requireEveryBranchApprover(
+      String token,
+      String action,
+      BigDecimal value,
+      UUID requester,
+      String reference,
+      UUID branch) {
+    List<Map<String, Object>> found =
+        jdbc.queryForList(
+            "select approved_by_uid, approved_by_name from platform.approvals"
+                + " where token_hash = ? and action = ? and amount >= ? and requested_by_uid = ?"
+                + " and reference is not distinct from ? and branch_uid is not distinct from ?"
+                + " and used_at is null and expires_at > ?",
+            hash(token),
+            action,
+            value,
+            requester,
+            reference,
+            branch,
+            Timestamp.from(clock.instant()));
+    if (found.isEmpty()) {
+      return;
+    }
+    Object uid = found.getFirst().get("approved_by_uid");
+    UUID approver = uid instanceof UUID u ? u : UUID.fromString(String.valueOf(uid));
+    SelfApproval rule = selfApproval.getIfAvailable();
+    if (rule == null || !rule.worksAtEveryBranch(approver)) {
+      throw Refusal.forbidden(
+              tz.co.pharmacy.platform.kernel.AllBranches.REASON,
+              found.getFirst().get("approved_by_name")
+                  + " may not approve this: it applies at every branch, and they work only at"
+                  + " some. Ask someone who works at every branch.")
+          .with("action", action)
+          .with("amount", value)
+          .with("reference", reference);
+    }
+  }
+
+  /**
    * {@code refusal} (an approval needed or not matching) listing the items it covers, when it
    * covers several: {@code items} (at most {@link ApprovalReference#ITEMS_SHOWN}) and {@code
    * itemCount}.
@@ -230,10 +293,13 @@ public class Approvals {
     return listed.with("itemCount", items.size());
   }
 
-  /** Whether the person asking may approve this themselves (the problem's selfApproval member). */
-  private boolean selfApprovalAllowed() {
+  /**
+   * Whether the person asking may approve {@code action} themselves (the problem's selfApproval
+   * member).
+   */
+  private boolean selfApprovalAllowed(String action) {
     SelfApproval rule = selfApproval.getIfAvailable();
-    return rule != null && rule.allowed();
+    return rule != null && rule.allowed(action);
   }
 
   /**

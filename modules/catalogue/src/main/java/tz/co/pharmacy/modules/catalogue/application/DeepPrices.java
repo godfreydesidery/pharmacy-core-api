@@ -23,32 +23,35 @@ import tz.co.pharmacy.platform.approval.ApprovalActions;
 import tz.co.pharmacy.platform.approval.ApprovalReference;
 import tz.co.pharmacy.platform.approval.Approvals;
 import tz.co.pharmacy.platform.kernel.Amounts;
+import tz.co.pharmacy.platform.kernel.Refusal;
+import tz.co.pharmacy.platform.kernel.TenantCalendar;
+import tz.co.pharmacy.platform.kernel.Warnings;
 
 /**
  * Prices more than the pharmacy's maximum discount below a medicine's Normal Sale price: a
- * manager's decision (DEEP_PROMOTION), wherever they come from.
+ * manager's decision (DEEP_PRICE, the owner's decision of 6 Dec 2026; DEEP_PROMOTION stays for
+ * promotions), wherever they come from.
  *
- * <p>QA-PRICE-1 checks a plan price, plan rule, branch price or promotion when it is set, against
- * the Normal price as it stands then ({@link #require}). QA-PRICE-3 closes the other order: a
- * Normal price <b>raised</b> so far that a price already set for the medicine ends up deep. The
- * prices that count are its fixed prices in every switched-on plan (every quantity break) and its
- * branch prices; plan rules and promotions are percentages of Normal, so a new Normal moves them
- * with it. Lowering Normal, or leaving it as it is, never asks: it makes no other price deeper.
+ * <p>QA-PRICE-1 checks a plan price, plan rule or branch price when it is set, against the Normal
+ * price as it stands then. QA-PRICE-3 closes the other order: a Normal price <b>raised</b> so far
+ * that a price already set for the medicine ends up deep. The prices that count are its fixed
+ * prices in every switched-on plan in its dates (every quantity break) and its branch prices; plan
+ * rules and promotions are percentages of Normal, so a new Normal moves them with it. #137: a
+ * Normal price <b>cut</b> by more than the maximum discount in one save needs the same approval
+ * (small cuts stay free). And a price of 0 anywhere (Normal, plan, price list, branch) always needs
+ * it, at 100%.
  *
- * <p>One approval covers one save: its amount is how far the deepest of those prices is below the
- * new Normal (rounded up to the cent, as {@link #below}); its reference names the medicine (name
- * and code) and its new Normal price, so an approval for one change cannot be used for another.
- * When one save raises several medicines (a bulk update, an import), the reference is the deepest
- * one's (ties: the smallest code), followed by "and N more", and the amount the deepest percent. An
- * import's reference also ends with a digest of every change it covers, and its 403 lists them
- * (QA-IMP-2), so an approval for one file never approves another.
+ * <p>One approval covers one save, and names exactly what it covers (QA-PRICE-8, api#141): a single
+ * price names the medicine, the price and how far below Normal it is; a save of several prices (a
+ * price list, a bulk update, an import) names the deepest one, how many more, and ends with a
+ * digest of every one, and its 403 lists them ({@code items}). An approval for one medicine never
+ * covers another. Its amount is the deepest percent, rounded up to the cent ({@link #below}).
  *
  * <p>QA-PRICE-5: each check reads what the other order wrote, so the two must not run side by side
- * for one medicine (a Normal raise and a deep branch price saved a few milliseconds apart each saw
- * the other's old state and both passed). Every save that changes a medicine's Normal price or one
- * of the prices judged against it first {@link #hold holds} the medicine: its product row is locked
- * until the transaction ends, and the check reads only after that, so the second save waits for the
- * first to commit and is judged against what it wrote.
+ * for one medicine. Every save that changes a medicine's Normal price or one of the prices judged
+ * against it first {@link #hold holds} the medicine: its product row is locked until the
+ * transaction ends, and the check reads only after that. A save that waits longer than the
+ * database's lock timeout is refused with 409 prices_busy (QA-PRICE-7, api#142).
  */
 @Component
 @RequiredArgsConstructor
@@ -56,8 +59,14 @@ class DeepPrices {
 
   private static final BigDecimal HUNDRED = new BigDecimal("100");
 
+  /** How far below Normal a price of 0 is: always a manager's decision. */
+  static final BigDecimal ALL = new BigDecimal("100.00");
+
   /** Products asked about per query, well below the database's limit of parameters. */
   private static final int CHUNK = 1000;
+
+  /** The longest plan name a reference quotes. */
+  private static final int PLAN = 60;
 
   private static final String TOGETHER = DeepPrices.class.getName() + ".together";
 
@@ -65,6 +74,7 @@ class DeepPrices {
   private final Approvals approvals;
   private final BranchPriceRepository branchPrices;
   private final PriceListItemRepository listItems;
+  private final TenantCalendar calendar;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -78,6 +88,9 @@ class DeepPrices {
    * catalogue does not fill the database's lock table. Rows are taken in one order (by uid, as the
    * database orders uuids) in chunks, so two saves holding many medicines, such as two imports or a
    * bulk update and an import, cannot deadlock. Call it before reading the prices to check.
+   *
+   * <p>QA-PRICE-7: when another save holds them longer than the database waits for a lock, 409
+   * prices_busy (nothing saved; the same request may succeed in a moment).
    */
   Map<UUID, BigDecimal> hold(Collection<UUID> productUids) {
     if (productUids == null || productUids.isEmpty()) {
@@ -93,14 +106,23 @@ class DeepPrices {
     Map<UUID, BigDecimal> normal = new HashMap<>();
     for (int from = 0; from < sorted.size(); from += CHUNK) {
       List<UUID> chunk = sorted.subList(from, Math.min(from + CHUNK, sorted.size()));
-      @SuppressWarnings("unchecked")
-      List<Object[]> rows =
-          entityManager
-              .createNativeQuery(
-                  "select p.uid, p.selling_price from catalogue.products p"
-                      + " where p.uid in (:uids) order by p.uid for no key update")
-              .setParameter("uids", chunk)
-              .getResultList();
+      List<Object[]> rows;
+      try {
+        @SuppressWarnings("unchecked")
+        List<Object[]> locked =
+            entityManager
+                .createNativeQuery(
+                    "select p.uid, p.selling_price from catalogue.products p"
+                        + " where p.uid in (:uids) order by p.uid for no key update")
+                .setParameter("uids", chunk)
+                .getResultList();
+        rows = locked;
+      } catch (RuntimeException failure) {
+        if (lockLost(failure)) {
+          throw busy();
+        }
+        throw failure;
+      }
       for (Object[] row : rows) {
         normal.put((UUID) row[0], (BigDecimal) row[1]);
       }
@@ -113,25 +135,80 @@ class DeepPrices {
     return productUid == null ? null : hold(List.of(productUid)).get(productUid);
   }
 
+  /** QA-PRICE-7: 409 prices_busy, Retry-After 1. */
+  static Refusal busy() {
+    return Refusal.busy(
+        "prices_busy",
+        "Another price change for these medicines is still saving. Try again in a moment.",
+        1);
+  }
+
+  /** Whether a failure is, somewhere in its causes, a lock the database gave up waiting for. */
+  static boolean lockLost(Throwable failure) {
+    for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+      if (t instanceof org.springframework.dao.PessimisticLockingFailureException
+          || t instanceof jakarta.persistence.LockTimeoutException
+          || t instanceof jakarta.persistence.PessimisticLockException) {
+        return true;
+      }
+      if (t instanceof java.sql.SQLException sql) {
+        String state = sql.getSQLState();
+        if ("55P03".equals(state) || "40P01".equals(state)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /**
-   * QA-PRICE-1: a price {@code percent} below Normal needs a manager when it is more than the
-   * pharmacy's maximum discount: the DEEP_PROMOTION approval, {@code percent} its amount. Null
-   * needs none.
+   * FRD-8: a promotion deeper than the pharmacy's maximum discount needs a manager (DEEP_PROMOTION,
+   * amount its percent off). A 100% promotion keeps this rule. {@code everyBranch}: one for every
+   * branch, approved only by someone who works at every branch (QA-APPR-3, api#149).
    */
-  void require(BigDecimal percent, String reference) {
+  void requirePromotion(BigDecimal percent, String reference, boolean everyBranch) {
     if (deep(percent)) {
-      approvals.require(ApprovalActions.DEEP_PROMOTION, percent, reference);
+      require(ApprovalActions.DEEP_PROMOTION, percent, reference, null, everyBranch);
     }
   }
 
   /**
-   * {@link #require(BigDecimal, String)} for a price that stands for several (an import's deep
-   * prices, QA-IMP-2): the 403 lists them ({@code items}).
+   * The approval: {@code everyBranch} (a price that applies at every branch) only from a manager
+   * who works at every branch, whatever branch the request named (QA-APPR-3, api#149).
    */
-  void require(BigDecimal percent, String reference, List<String> items) {
-    if (deep(percent)) {
-      approvals.require(ApprovalActions.DEEP_PROMOTION, percent, reference, items);
+  private void require(
+      String action, BigDecimal amount, String reference, List<String> items, boolean everyBranch) {
+    if (everyBranch) {
+      approvals.requireAtEveryBranch(action, amount, reference, items);
+    } else {
+      approvals.require(action, amount, reference, items);
     }
+  }
+
+  /**
+   * One price {@code percent} below Normal (see {@link #depth}): when it needs a manager ({@link
+   * #needs}), the DEEP_PRICE approval, {@code percent} its amount, {@code reference} (cut to {@link
+   * ApprovalReference#MAX}) naming the medicine and the price. Null needs none. {@code
+   * everyBranch}: a plan price, approved only by someone who works at every branch (QA-APPR-3,
+   * api#149); a branch price keeps the branch's approvers.
+   */
+  void requireOne(BigDecimal percent, String reference, boolean everyBranch) {
+    if (needs(percent)) {
+      require(
+          ApprovalActions.DEEP_PRICE,
+          percent,
+          ApprovalReference.fit(reference, ApprovalReference.MAX),
+          null,
+          everyBranch);
+    }
+  }
+
+  /**
+   * Whether a price {@code percent} below Normal needs a manager: more than the pharmacy's maximum
+   * discount, or 100% (a price of 0, whatever the maximum).
+   */
+  boolean needs(BigDecimal percent) {
+    return percent != null && (percent.compareTo(HUNDRED) >= 0 || deep(percent));
   }
 
   /** Whether {@code percent} below Normal is more than the pharmacy's maximum discount. */
@@ -140,22 +217,123 @@ class DeepPrices {
     return percent != null && max != null && percent.compareTo(max) > 0;
   }
 
-  /** A medicine's Normal Sale price changed from {@code before} to {@code after}. */
+  /** The pharmacy's day, for plans in their dates (#6 of 6 Dec 2026). */
+  java.time.LocalDate today() {
+    return calendar.today();
+  }
+
+  /** The branch's name, for a branch price's reference; null when unknown. */
+  String branchName(UUID branchUid) {
+    try {
+      return settings.branchName(branchUid);
+    } catch (Refusal unknown) {
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------ several prices of one save
+
+  /**
+   * A price of one save, judged against Normal: the medicine (name, code), the quantity it applies
+   * from, the price and how far below Normal it is.
+   */
+  record Priced(String name, String code, int minQuantity, BigDecimal price, BigDecimal percent) {
+
+    /** As a manager reads it: {@code Insulin pen (P00006) (10+): 30000.00, 50.00%}. */
+    String shown() {
+      return ApprovalReference.product(name, code)
+          + (minQuantity > 1 ? " (" + minQuantity + "+)" : "")
+          + ": "
+          + Amounts.money(price).toPlainString()
+          + ", "
+          + percent.toPlainString()
+          + "%";
+    }
+
+    /** What the digest binds: code, quantity break, price, percent. */
+    String content() {
+      return code
+          + "\t"
+          + minQuantity
+          + "\t"
+          + Amounts.money(price).toPlainString()
+          + "\t"
+          + percent.toPlainString();
+    }
+  }
+
+  /**
+   * QA-PRICE-8: the prices one save of a plan sets (a price list saved by hand or imported, a bulk
+   * update of a plan) and its rule. Those that need a manager ({@link #needs}) need one DEEP_PRICE
+   * approval: amount the deepest percent; reference {@code <plan>: <name> (<code>)[ (<min>+)]:
+   * <price>, <percent>%[ and N more] #<digest>}, the deepest first (ties: the smallest code, then
+   * quantity), the digest covering every one; the 403 lists them ({@code items}). A rule deeper
+   * than the maximum ({@code rulePercent}, null for none) is one of them, listed last; alone, its
+   * reference is {@code <plan>: rule, <percent>% below Normal}.
+   */
+  void requirePlan(String plan, List<Priced> prices, BigDecimal rulePercent) {
+    String head = ApprovalReference.fit(plan == null ? "?" : plan, PLAN) + ": ";
+    List<Priced> needed =
+        prices.stream()
+            .filter(p -> needs(p.percent()))
+            .sorted(
+                Comparator.comparing(Priced::percent)
+                    .reversed()
+                    .thenComparing(p -> p.code() == null ? "" : p.code())
+                    .thenComparingInt(Priced::minQuantity))
+            .toList();
+    boolean rule = needs(rulePercent);
+    if (needed.isEmpty()) {
+      if (rule) {
+        approvals.requireAtEveryBranch(
+            ApprovalActions.DEEP_PRICE,
+            rulePercent,
+            head + "rule, " + rulePercent.toPlainString() + "% below Normal",
+            null);
+      }
+      return;
+    }
+    BigDecimal deepest = needed.getFirst().percent();
+    List<String> shown = new ArrayList<>(needed.stream().map(Priced::shown).toList());
+    List<String> content = new ArrayList<>(needed.stream().map(Priced::content).toList());
+    if (rule) {
+      deepest = deepest.max(rulePercent);
+      shown.add("Rule: " + rulePercent.toPlainString() + "% below Normal");
+      content.add("RULE\t" + rulePercent.toPlainString());
+    }
+    approvals.requireAtEveryBranch(
+        ApprovalActions.DEEP_PRICE, deepest, ApprovalReference.of(head, shown, content), shown);
+  }
+
+  // ------------------------------------------------------------------ Normal prices
+
+  /**
+   * A medicine's Normal Sale price changed from {@code before} (null: a new medicine) to {@code
+   * after}.
+   */
   record NormalChange(
       UUID productUid, String sku, String name, BigDecimal before, BigDecimal after) {
 
     boolean raised() {
       return after != null && (before == null || after.compareTo(before) > 0);
     }
+
+    /** Set to 0 by this save (a new medicine at 0, or a price that was not 0). */
+    boolean zeroed() {
+      return after != null && after.signum() == 0 && (before == null || before.signum() != 0);
+    }
   }
 
-  /** A Normal change and how far its deepest plan or branch price now is below it. */
+  /**
+   * A Normal change that needs a manager and how far: the deepest plan or branch price below the
+   * new Normal (a raise), the cut (a cut), or 100 (a price of 0).
+   */
   record Deepened(NormalChange change, BigDecimal percent) {}
 
   /**
-   * QA-PRICE-3: one save's Normal changes. Unless they are being approved together ({@link
-   * #together}), the ones that leave a price too deep need one approval now (403 approval_required,
-   * DEEP_PROMOTION).
+   * One save's Normal changes. Unless they are being approved together ({@link #together}), those
+   * that need a manager ({@link #judged}) need one approval now (403 approval_required,
+   * DEEP_PRICE).
    */
   void changed(Collection<NormalChange> changes) {
     Pending pending = pending();
@@ -163,7 +341,7 @@ class DeepPrices {
       pending.changes.addAll(changes);
       return;
     }
-    requireFor(deepened(changes));
+    requireFor(judged(changes), false);
   }
 
   /**
@@ -202,7 +380,7 @@ class DeepPrices {
 
   private void approveCollected(Pending pending) {
     List<NormalChange> collected = List.copyOf(pending.changes);
-    requireFor(deepened(collected), true);
+    requireFor(judged(collected), true);
     pending.changes.removeAll(collected);
   }
 
@@ -215,9 +393,32 @@ class DeepPrices {
   }
 
   /**
+   * The Normal changes that need a manager: set to 0 (100%); cut by more than the maximum discount
+   * in this save (#137: the cut, in percent of the old price, rounded up to the cent); raised so
+   * far that one of the medicine's fixed plan prices (a switched-on plan in its dates, any quantity
+   * break) or branch prices is more than the maximum below the new Normal (QA-PRICE-3: how far the
+   * deepest one is).
+   */
+  List<Deepened> judged(Collection<NormalChange> changes) {
+    List<Deepened> out = new ArrayList<>();
+    for (NormalChange change : changes) {
+      if (change.zeroed()) {
+        out.add(new Deepened(change, ALL));
+      } else {
+        BigDecimal cut = below(change.before(), change.after());
+        if (deep(cut)) {
+          out.add(new Deepened(change, cut));
+        }
+      }
+    }
+    out.addAll(deepened(changes.stream().filter(c -> !c.zeroed()).toList()));
+    return out;
+  }
+
+  /**
    * The changes that raise Normal so far that one of the medicine's fixed plan prices (a
-   * switched-on plan, any quantity break) or branch prices is more than the maximum discount below
-   * the new Normal; with how far the deepest one is.
+   * switched-on plan in its dates, any quantity break) or branch prices is more than the maximum
+   * discount below the new Normal; with how far the deepest one is.
    */
   List<Deepened> deepened(Collection<NormalChange> changes) {
     List<NormalChange> raised = changes.stream().filter(NormalChange::raised).toList();
@@ -225,10 +426,11 @@ class DeepPrices {
       return List.of();
     }
     List<UUID> uids = raised.stream().map(NormalChange::productUid).distinct().toList();
+    java.time.LocalDate day = calendar.today();
     Map<UUID, BigDecimal> lowest = new HashMap<>();
     for (int from = 0; from < uids.size(); from += CHUNK) {
       List<UUID> chunk = uids.subList(from, Math.min(from + CHUNK, uids.size()));
-      lowest(listItems.lowestActiveOf(chunk), lowest);
+      lowest(listItems.lowestActiveOf(chunk, day), lowest);
       lowest(branchPrices.lowestOf(chunk), lowest);
     }
     List<Deepened> out = new ArrayList<>();
@@ -248,19 +450,13 @@ class DeepPrices {
   }
 
   /**
-   * One DEEP_PROMOTION approval for these: amount the deepest percent, reference the deepest
-   * change's (and how many more). None when empty.
+   * One DEEP_PRICE approval for these: amount the deepest percent. {@code bound} false (one
+   * medicine's save): reference the medicine's ({@link #reference}). {@code bound} (a save of
+   * several: a bulk update, an import, QA-IMP-2): the deepest one's (ties: the smallest code), "and
+   * N more", and a digest of every change it covers (code, new Normal, percent), so an approval for
+   * one never approves another; the 403 lists them ({@code items}). None when empty.
    */
-  void requireFor(List<Deepened> deepened) {
-    requireFor(deepened, false);
-  }
-
-  /**
-   * {@link #requireFor(List)}; {@code bound} (an import's changes, QA-IMP-2): the reference also
-   * ends with a digest of every change it covers (code, new Normal, percent), so an approval for
-   * one file never approves another, and the 403 lists the changes ({@code items}).
-   */
-  private void requireFor(List<Deepened> deepened, boolean bound) {
+  void requireFor(List<Deepened> deepened, boolean bound) {
     if (deepened.isEmpty()) {
       return;
     }
@@ -274,7 +470,11 @@ class DeepPrices {
       String reference =
           reference(deepest.change())
               + (deepened.size() > 1 ? " and " + (deepened.size() - 1) + " more" : "");
-      approvals.require(ApprovalActions.DEEP_PROMOTION, deepest.percent(), reference);
+      approvals.requireAtEveryBranch(
+          ApprovalActions.DEEP_PRICE,
+          deepest.percent(),
+          ApprovalReference.fit(reference, ApprovalReference.MAX),
+          null);
       return;
     }
     List<String> items =
@@ -291,8 +491,8 @@ class DeepPrices {
                         + "\t"
                         + d.percent().toPlainString())
             .toList();
-    approvals.require(
-        ApprovalActions.DEEP_PROMOTION,
+    approvals.requireAtEveryBranch(
+        ApprovalActions.DEEP_PRICE,
         deepest.percent(),
         ApprovalReference.of("", reference(deepest.change()), ordered.size(), content),
         items);
@@ -312,6 +512,60 @@ class DeepPrices {
         + change.sku()
         + "): Normal Sale "
         + Amounts.money(change.after()).toPlainString();
+  }
+
+  // ------------------------------------------------------------------ below cost
+
+  /**
+   * The owner's decision of 6 Dec 2026: a price below the medicine's cost is allowed, and the save
+   * answers with a {@code below_cost} warning. {@code plan} null for Normal Sale; {@code where}
+   * names a branch price ("at Kariakoo"), else null. Nothing when the price is not below a cost
+   * above 0.
+   */
+  static void warnBelowCost(
+      UUID productUid,
+      String name,
+      String code,
+      String plan,
+      String where,
+      BigDecimal price,
+      BigDecimal cost,
+      String field) {
+    if (price == null || cost == null || cost.signum() <= 0 || price.compareTo(cost) >= 0) {
+      return;
+    }
+    String medicine = ApprovalReference.product(name, code);
+    String in = (plan == null ? "Normal Sale" : plan) + (where == null ? "" : " " + where);
+    Warnings.add(
+        new Warnings.Warning(
+            Warnings.BELOW_COST,
+            medicine
+                + " is priced below its cost in "
+                + in
+                + ": "
+                + Amounts.money(price).toPlainString()
+                + " against a cost of "
+                + Amounts.money(cost).toPlainString()
+                + ".",
+            field,
+            productUid,
+            name,
+            plan,
+            Amounts.money(price),
+            Amounts.money(cost)));
+  }
+
+  // ------------------------------------------------------------------ arithmetic
+
+  /**
+   * How far {@code price} is below {@code normal} for the deep-price rule: {@link #ALL} (100) for a
+   * price of 0, whatever Normal is; otherwise {@link #below}.
+   */
+  static BigDecimal depth(BigDecimal normal, BigDecimal price) {
+    if (price != null && price.signum() == 0) {
+      return ALL;
+    }
+    return below(normal, price);
   }
 
   /**

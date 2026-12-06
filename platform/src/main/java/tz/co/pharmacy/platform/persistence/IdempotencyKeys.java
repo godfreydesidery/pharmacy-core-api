@@ -73,6 +73,24 @@ public class IdempotencyKeys {
    * user must all match for a replay.
    */
   public Outcome reserve(String key, String method, String path, String fingerprint, UUID userUid) {
+    return reserve(key, method, path, fingerprint, userUid, null);
+  }
+
+  /**
+   * {@link #reserve(String, String, String, String, UUID)} scoped to the branch the request acts in
+   * as well (QA-SALES-4): the key replayed by the same user at another branch is a {@link
+   * Mismatch}, never the first branch's answer. The branch is kept with the fingerprint ({@code
+   * <sha256>@<branch uid>}), so no column is added; a key stored before this (a fingerprint alone)
+   * still replays for its user until it expires.
+   */
+  public Outcome reserve(
+      String key,
+      String method,
+      String path,
+      String bodyFingerprint,
+      UUID userUid,
+      UUID branchUid) {
+    String fingerprint = branchUid == null ? bodyFingerprint : bodyFingerprint + "@" + branchUid;
     UUID tenant = TenantContext.requireTenant();
     Instant now = clock.instant();
     return tx.execute(
@@ -108,10 +126,11 @@ public class IdempotencyKeys {
                       + " response_status, response_type, response_body"
                       + " from platform.idempotency_keys where idempotency_key = ?",
                   (row, n) -> {
+                    String stored = row.getString("fingerprint");
                     boolean same =
                         method.equals(row.getString("request_method"))
                             && path.equals(row.getString("request_path"))
-                            && fingerprint.equals(row.getString("fingerprint"))
+                            && (fingerprint.equals(stored) || bodyFingerprint.equals(stored))
                             && Objects.equals(userUid, row.getObject("user_uid", UUID.class));
                     if (!same) {
                       return new Mismatch();

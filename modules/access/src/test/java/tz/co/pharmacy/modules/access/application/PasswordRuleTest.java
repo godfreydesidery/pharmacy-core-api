@@ -32,6 +32,69 @@ class PasswordRuleTest {
   }
 
   @Test
+  @DisplayName(
+      "QA-AUTH-9: long passwords that are still common are refused: a repeated word, a common word"
+          + " padded with digits, keyboard walks, runs")
+  void refusesLongCommonPasswords() {
+    for (String weak :
+        new String[] {
+          "passwordpassword",
+          "Password1234567",
+          "123456789012345",
+          "qwertyuiopasdfgh",
+          "iloveyouiloveyou",
+          "pharmacypharmacy",
+          "P@ssw0rd-2026-2026!",
+          "Welcome2026202620",
+          "tanzania20262026!",
+          "1qaz2wsx3edc4rfv",
+          "zaq12wsxcde34rfv",
+          "asdfghjklqwertyu",
+          "abcabcabcabcabcabc",
+          "dragon-dragon-dragon",
+          "mnbvcxzlkjhgfdsa",
+          "SunshinePrincess2026",
+          "letmein!letmein!",
+          "qwertyuiop12345"
+        }) {
+      assertThatThrownBy(() -> Passwords.acceptable(weak, "newPassword"))
+          .as(weak)
+          .isInstanceOf(Refusal.class)
+          .extracting(refusal -> ((Refusal) refusal).reason())
+          .isEqualTo("common_password");
+    }
+    // The same rules for an account with a second factor (eight characters).
+    for (String weak : new String[] {"abcdabcd", "Monkey12345", "qwerasdf"}) {
+      assertThatThrownBy(() -> Passwords.acceptable(weak, "password", null, true))
+          .as(weak)
+          .isInstanceOf(Refusal.class);
+    }
+  }
+
+  @Test
+  @DisplayName("QA-AUTH-9: passphrases and mixed passwords of any words still pass")
+  void longUncommonPasswordsPass() {
+    for (String fine :
+        new String[] {
+          "korosho na chai tamu",
+          "mwembe-mrefu-77-x",
+          "Admin#2026x-strong",
+          "Root2#Test2026-strong",
+          "World#2026pass-kilimanjaro",
+          "password manager is handy 9",
+          "Dawa Bora Kariakoo 1987 ndizi",
+          "correct horse battery staple",
+          "Kq7#mZ2!vR9@tL4w"
+        }) {
+      assertThatCode(() -> Passwords.acceptable(fine, "password", "neema@example.com"))
+          .as(fine)
+          .doesNotThrowAnyException();
+    }
+    assertThat(Passwords.patterned("qwertyuiopasdfgh")).isTrue();
+    assertThat(Passwords.patterned("pass2026word-kilimanjaro")).isFalse();
+  }
+
+  @Test
   @DisplayName("ordinary passwords pass, counted in characters, with no composition rules")
   void acceptsOrdinary() {
     for (String fine :

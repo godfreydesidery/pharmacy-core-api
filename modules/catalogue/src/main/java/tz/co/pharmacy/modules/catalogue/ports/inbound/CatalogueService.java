@@ -33,7 +33,11 @@ public interface CatalogueService {
 
   List<ProductView> products(Collection<UUID> productUids);
 
-  /** Publishes product.changed; 409 duplicate_sku or duplicate_gtin. */
+  /**
+   * Publishes product.changed; 409 duplicate_sku or duplicate_gtin. A Normal Sale price of 0 needs
+   * a manager (403 approval_required, DEEP_PRICE, amount 100, reference {@code "<name> (<code>):
+   * Normal Sale 0.00"}); one below the cost price is saved with a {@code below_cost} warning.
+   */
   ProductView createProduct(ProductCommand c);
 
   /**
@@ -45,10 +49,14 @@ public interface CatalogueService {
    * <p>QA-PRICE-3: raising the Normal Sale price ({@code sellingPrice}) so far that one of the
    * product's fixed prices in a switched-on plan (any quantity break) or one of its branch prices
    * ends up more than the pharmacy's maximum discount below the new price needs a manager, as
-   * setting such a price does (403 approval_required, DEEP_PROMOTION; amount how far the deepest of
+   * setting such a price does (403 approval_required, DEEP_PRICE; amount how far the deepest of
    * those prices is below the new Normal, in percent rounded up to the cent; reference {@code
-   * "<name> (<code>): Normal Sale <new price>"}). Lowering it, or a change that leaves every such
-   * price within the maximum, needs none.
+   * "<name> (<code>): Normal Sale <new price>"}). A raise that leaves every such price within the
+   * maximum needs none. #137: cutting it by more than the maximum discount in one save needs the
+   * same approval (amount the cut in percent of the old price, rounded up to the cent), and setting
+   * it to 0 too (amount 100); a smaller cut needs none. Changing it needs a person who works at
+   * every branch (403 all_branches_required, field sellingPrice). A price below the cost price is
+   * saved with a {@code below_cost} warning.
    *
    * <p>QA-PRICE-5: the product is held first ({@link #holdPrices}), so this check and a plan or
    * branch price set for it at the same moment run one after the other, each judged against what
@@ -66,6 +74,13 @@ public interface CatalogueService {
   void holdPrices(Collection<UUID> productUids);
 
   /**
+   * #137: the highest Normal Sale price the product had within {@code within} up to now (its price
+   * now and its price history's Normal changes in that time); null for an unknown product. A price
+   * the requester has just lowered still counts at its old value for that time.
+   */
+  java.math.BigDecimal highestNormalPrice(UUID productUid, java.time.Duration within);
+
+  /**
    * For an import (QA-PRICE-3, QA-IMP-2): from now to the end of the current transaction, the
    * approvals {@link #changeProduct} would ask product by product are collected and asked once by
    * {@link #requireChangesApproval()}, for exactly what the import changes:
@@ -75,7 +90,7 @@ public interface CatalogueService {
    *       {@code N controlled: <name> (<code>): <before> → <after> and N more #<digest>}, and one
    *       for the other class changes, reference {@code <name> (<code>): <before> → <after> and N
    *       more #<digest>} (the first by code);
-   *   <li>DEEP_PROMOTION: amount the deepest percent; reference the deepest product's, then "and N
+   *   <li>DEEP_PRICE: amount the deepest percent; reference the deepest product's, then "and N
    *       more", then {@code #<digest>}.
    * </ul>
    *

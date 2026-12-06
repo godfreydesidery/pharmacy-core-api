@@ -29,7 +29,7 @@ Rules:
 
 Composition (`application/pharmacy-core/src/main/java/tz/co/pharmacy/platform/composition`):
 - **Adapters.** `@Component class <Consumer><Provider>Adapter implements <consumer>.ports.outbound.Y` calls the provider's `ports.inbound`. The module that owns the outbound port writes the adapter.
-- **Reactions.** `@Component class <Target>Reactions` with methods `@Async @TransactionalEventListener void on(SomeEvent e) { EventScopes.run(e.metadata(), "<service>", () -> target.port(...)); }`. Use one listener method per target module, so a failure in one does not hold the others. Every `@Async` method runs on the one bounded pool of `platform.config.AsyncExecution` (8 threads, a queue of 10,000). When the queue is full a reaction is refused, and its event is delivered again by the `event-resubmission` job. So an `@Async` method is always an AFTER_COMMIT `@TransactionalEventListener`, whose event the registry keeps.
+- **Reactions.** `@Component class <Target>Reactions` with methods `@Async @TransactionalEventListener void on(SomeEvent e) { EventScopes.run(e.metadata(), "<service>", () -> target.port(...)); }`. Use one listener method per target module, so a failure in one does not hold the others. Every `@Async` method runs on the one bounded pool of `platform.config.AsyncExecution` (8 threads, a queue of 10,000). When the queue is full a reaction is refused, and its event is delivered again by the `event-resubmission` job. So an `@Async` method is always an AFTER_COMMIT `@TransactionalEventListener`, whose event the registry keeps. A delivery the job claimed (RESUBMITTED) or a listener started (PROCESSING) and that was then lost (the instance killed, the queue full) is marked FAILED by Spring Modulith's staleness monitor once 15 minutes old (`pharmacy.events.claim-stale-after`), and the next run delivers it again (QA-EVT-1; see docs/runbook/deployment.md, "Stuck internal events"). A listener may therefore run twice for one event: make it idempotent per event or per source document, as the journal (one entry per source), the read models (a processed-event marker), notices (a dedup key) and webhooks (one delivery per webhook and event) are.
 
 Delivery (`delivery/src/main/java/tz/co/pharmacy/delivery/api/v1/<area>/`):
 - `@RestController @RequestMapping("/api/v1/...")` classes.
@@ -270,7 +270,8 @@ QA round 2-3 of 5 Dec 2026 (deep prices, QA-PRICE-1 api#122, QA-PRICE-3 api#127)
 // PricingService: a plan price or rule, an import, a bulk update on a plan, one plan price and a branch price set
 //   (new or lower) more than PricingSettings.maxDiscountPercent() below the product's Normal Sale price need
 //   approvals.require(DEEP_PROMOTION, amount = how far below Normal in percent rounded up to the cent; reference =
-//   the plan's name, or the product's name for a branch price).
+//   the plan's name, or the product's name for a branch price). [6 Dec 2026: DEEP_PRICE, references name the
+//   medicine and price: see "Owner's pricing decisions of 6 Dec 2026" below.]
 // QA-PRICE-3, the other order: any save that RAISES a Normal Sale price (CatalogueService.changeProduct, the product
 //   import, PricingService.bulk on Normal, setPrice(product, null, price)) so far that one of the product's fixed
 //   prices in a switched-on plan (any quantity break) or one of its branch prices ends up more than maxDiscountPercent
@@ -768,6 +769,7 @@ The default chart of accounts:
 | 2000 | Accounts Payable | LIABILITY |
 | 2100 | Tax Payable | LIABILITY |
 | 3000 | Owner's Equity | EQUITY |
+| 3050 | Opening Balance Equity | EQUITY |
 | 4000 | Sales Revenue | REVENUE |
 | 4100 | Sales Returns | REVENUE |
 | 5000 | Cost of Goods Sold | EXPENSE |
@@ -1171,8 +1173,8 @@ approval for one file never approves another file that starts the same way, even
 | SCHEDULE_CHANGE, changes to or from CONTROLLED | 0 (as one product's PUT) | `N controlled: <name> (<code>): <before> → <after>[ and N more] #<digest>` | `<name> (<code>): <before> → <after>` each |
 | SCHEDULE_CHANGE, other class changes | 0 | `<name> (<code>): <before> → <after>[ and N more] #<digest>` (first by code) | same |
 | LATE_OPENING_STOCK (opening-stock import) | sum of the lines' values (cost-0 rule above) | `Opening stock: <name> (<code>) <batch> × <qty>[ and N more] #<digest>` (first row) | `<name> (<code>) <batch> × <qty> = <value>` each |
-| DEEP_PROMOTION, product import raising Normal | deepest percent (unchanged) | `<name> (<code>): Normal Sale <price>[ and N more] #<digest>` (deepest) | `<that>, <percent>%` each |
-| DEEP_PROMOTION, price-list import | deepest percent (unchanged) | `<plan>: <name> (<code>)[ (<min>+)]: <price>, <percent>%[ and N more] #<digest>` | the deep prices |
+| DEEP_PRICE (was DEEP_PROMOTION until 6 Dec 2026), product import raising Normal (and, since 6 Dec, cutting it past the maximum or to 0) | deepest percent (unchanged) | `<name> (<code>): Normal Sale <price>[ and N more] #<digest>` (deepest) | `<that>, <percent>%` each |
+| DEEP_PRICE (was DEEP_PROMOTION), price-list import | deepest percent (unchanged) | `<plan>: <name> (<code>)[ (<min>+)]: <price>, <percent>%[ and N more] #<digest>` | the deep prices |
 
 Controlled medicines: a file's changes to or from CONTROLLED never share an approval with other class changes; their
 approval says "N controlled" and its items list each one. (Not one approval per controlled product: a request carries
@@ -1189,4 +1191,232 @@ record ImportApproval(String action, BigDecimal amount, String reference, UUID b
 //   approvals asked for the whole file are problems on the file (row null), so a check names exactly the approvals
 //   the import asks for. An approval that does not cover what the file does (the first row's, a smaller amount, an
 //   approval for a changed file) is approval_invalid: nothing saved.
+```
+
+## Owner's pricing decisions of 6 Dec 2026 (api#141, #130, #131, #123, #137, #142)
+
+No migration: who may approve is the `approvals.grant` permission, not a per-action grant, so every role that could
+approve DEEP_PROMOTION approves DEEP_PRICE.
+
+```java
+// platform.approval.ApprovalActions
+String DEEP_PRICE = "DEEP_PRICE";      // in ALWAYS (any amount needs a manager)
+Set<String> TENANT_WIDE = Set.of(DEEP_PRICE, DEEP_PROMOTION);
+static boolean needsAllBranches(String action);   // TENANT_WIDE and the request names no branch
+// DEEP_PRICE: plan, price-list, branch and bulk prices more than PricingSettings.maxDiscountPercent() below Normal,
+//   Normal raises above such prices (QA-PRICE-3), Normal cuts past the maximum (#137), and any price of 0.
+//   DEEP_PROMOTION stays for promotions only (a 100% promotion keeps its rule).
+// SelfApproval: default boolean allowed(String action);  // only all-branch approvers count for needsAllBranches
+// Approvers (access): default Approver verify(login, password, code, client, boolean allBranches);
+//   allBranches and the approver works at some branches only: 403 all_branches_required, field login (#131).
+//   default boolean selfApprovalAllowed(boolean allBranches);
+// POST /approvals: allBranches = ApprovalActions.needsAllBranches(action). Other actions keep their rule.
+
+// platform.kernel
+final class AllBranches {                     // #123, #131
+  static final String REASON = "all_branches_required";
+  static void require(String what, String field);   // 403 unless ExecutionContext.allBranches()
+}
+static boolean ExecutionContext.allBranches();     // every branch, root, or no person (no context)
+static Refusal Refusal.busy(String reason, String detail, long retryAfterSeconds);   // 409 with Retry-After
+final class Warnings {                         // per request, opened and cleared by the edge
+  record Warning(String reason, String message, String field, UUID productUid, String product, String plan,
+                 BigDecimal price, BigDecimal cost) {}
+  static final String BELOW_COST = "below_cost"; static final int MAX = 50;
+  static void add(Warning w); static List<Warning> drain();
+}
+// delivery.api.ApiResponse += List<Warnings.Warning> warnings   (absent when empty; drained when the answer is built)
+
+// catalogue
+// CatalogueService
+BigDecimal highestNormalPrice(UUID productUid, Duration within);   // max(now, Normal price history in the window)
+//   createProduct: a Normal price of 0 needs DEEP_PRICE 100, reference "<name> (<code>): Normal Sale 0.00".
+//   changeProduct: a Normal cut of more than maxDiscountPercent in one save needs DEEP_PRICE (amount the cut in
+//   percent of the old price, rounded up to the cent; reference "<name> (<code>): Normal Sale <new price>"), 0 needs
+//   it at 100; a changed Normal needs a person who works at every branch (403 all_branches_required, sellingPrice).
+// PricingSettings += default String branchName(UUID branchUid)
+// PricingService.PricedLine += int discountLayers   // branch or plan price below Normal, plan rule, promotion
+// PricingService: a price list (save, import, delete), a grid cell (Normal or plan), an applied bulk update and a
+//   promotion for every branch (save, switch off; branchUid null now or before) need all branches (403
+//   all_branches_required; field null, plan, plan, branchUid).
+// Plans out of their dates (validFrom after today, validTo before today) are left out of the deep-price checks:
+//   a plan save, a grid cell, a bulk update and the Normal-raise dependents (PriceListItemRepository.lowestActiveOf
+//   reads plans in their dates). A save that brings a plan into its dates counts as switching it on.
+// QA-PRICE-8 references (DEEP_PRICE):
+//   grid plan cell:   "<plan≤60>: <name> (<code>)[ (<min>+)]: <price>, <percent>%"
+//   branch price:     "Branch price at <branch>: <name> (<code>): <price>, <percent>%"
+//   price list (by hand or import), plan bulk:
+//                     "<plan≤60>: <deepest>[ and N more] #<digest>", items = every such price, "Rule: <p>% below
+//                     Normal" last when the rule is deep; a deep rule alone: "<plan>: rule, <p>% below Normal"
+//   Normal (single):  "<name> (<code>): Normal Sale <price>"
+//   Normal bulk:      "<deepest>: Normal Sale <price>[ and N more] #<digest>", items "<that>, <percent>%"
+// A price of 0 counts as 100% below Normal, whatever Normal is, and always needs a manager.
+// below_cost warning: a Normal, plan, price-list, branch or bulk price set below the product's cost price
+//   (catalogue costPrice), when it changes: saved, and the answer's "warnings" names it.
+// QA-PRICE-7: DeepPrices.hold that waits past the lock timeout: 409 prices_busy, Retry-After 1, "Another price
+//   change for these medicines is still saving. Try again in a moment." An import reports the same reason (row
+//   null); other lost locks in an import are busy_try_again, not not_saved.
+
+// sales: SaleLineCommand += BigDecimal normalPrice, int discountLayers (checkout fills them from PricedLine)
+// SaleService.record (#130): discounts stack. A product line whose discountLayers + (sale discount > 0 ? 1 : 0)
+//   >= 2 and whose price after the sale's discount is more than maxDiscountPercent below normalPrice needs
+//   DEEP_DISCOUNT: one approval per sale, amount max(deepest line percent, sale discount), reference
+//   "Sale <key>: <name>: <net> (Normal <normal>), <percent>%" (one line) or ApprovalReference.of("Sale <key>: ",
+//   lines, digest) with items. Only the sale discount past the maximum: unchanged (amount the percent, "Sale <key>").
+//   Promotions still do not apply on top of a plan's price (unchanged).
+
+// inventory: ProductCatalogue += default BigDecimal highestNormalPrice(UUID productUid, Duration within)
+// StockControls.approvalUnitValue: the Normal price it falls back to (and the 10% cost floor) is the higher of the
+//   Normal price now and the highest of the last 30 days (#137).
+## Round 5 money (6 Dec 2026): the owner's money decisions and the money defects
+
+The owner's decisions of 6 Dec 2026 (debit notes, VAT rate, overpayment, payment method, lost vouchers) and QA-FIN-5,
+QA-FIN-6, QA-FX-1, QA-SALES-3, QA-SALES-4 (api#103, #104, #105, #107, #108, #116, #120).
+
+```java
+// platform.approval.ApprovalActions: four actions. Approvals are granted by approvals.grant (no per-action grants,
+//   no migration): the Administrator and Branch Manager presets, as for the other money actions.
+CUSTOMER_DEPOSIT   // ABOVE_LIMIT: the part of a customer payment above what is owed (amount = that excess)
+DEBIT_NOTE         // ABOVE_LIMIT: a sales debit note (amount = its total with VAT)
+FX_RATE_JUMP       // ALWAYS: a manual rate more than pharmacy.fx.max-rate-change-percent from the last (amount = change %)
+VOUCHER_REISSUE    // ABOVE_LIMIT: a lost voucher reissued (amount = its balance)
+
+// platform.kernel
+static final BigDecimal Checks.MAX_VAT_RATE_PERCENT = 25;
+static BigDecimal Checks.vatRate(BigDecimal value, String field);   // null = 0; outside 0..25: 422 invalid_vat_rate
+                                                                    //   (field, members min 0, max 25)
+static Refusal Refusal.tooManyRequests(String reason, String detail, String field, long retryAfterSeconds);
+// platform.persistence.IdempotencyKeys
+Outcome reserve(String key, String method, String path, String bodyFingerprint, UUID userUid, UUID branchUid);
+//   the branch is kept with the fingerprint ("<sha256>@<branch uid>", no new column): the same user replaying a key
+//   at another branch gets Mismatch (422 idempotency_key_reused). A row stored before (fingerprint alone) still
+//   replays for its user until it expires (24 h). The edge passes the request's branch.
+
+// tenancy: SettingsService.change defaultTaxRatePercent -> Checks.vatRate. catalogue: ProductCommand.taxRatePercent
+//   -> Checks.vatRate (it only picks STANDARD or zero-rated; the product is sold at the standard rate).
+
+// sales
+interface SaleDebitNotes {
+  DebitNoteView issue(UUID saleUid, BigDecimal net, String taxCategory, String reason);
+    // + 422 debit_note_on_returned_sale (sale RETURNED, field saleUid, member saleNumber),
+    //   invalid_amount_precision (netAmount, member decimals); above the approval limit 403 approval_required
+    //   DEBIT_NOTE, amount = total, reference "Debit note on <sale number>, <total plain>".
+  DebitNoteQuote quote(UUID saleUid, BigDecimal net, String taxCategory);   // same checks, no approval, no write
+  record DebitNoteQuote(UUID customerUid, String saleNumber, BigDecimal net, BigDecimal tax, BigDecimal total) {}
+}
+//   Delivery (POST /sales/{uid}/debit-notes): quote -> CustomerCredit.checkCredit(customer, total) (422
+//   credit_limit_exceeded with field netAmount, or account_on_hold) -> issue -> charge, one transaction.
+interface Vouchers {
+  VoucherView reissue(UUID uid, String reason);
+    // old voucher VOID + replacedByVoucherUid; new voucher: old balance, expiry, holder, branch, generated code,
+    //   paidBy "REISSUE" (no shift counts its cash), replacesVoucherUid. The answer carries the new code in full
+    //   (once). 422 reason_required, voucher_not_active, voucher_expired; 404 voucher_not_found (other branch);
+    //   403 approval_required VOUCHER_REISSUE (amount balance, reference "Voucher ••••XXXX"). Audited
+    //   VOUCHER_REISSUED (masked codes, reason). Publishes voucher.reissued.
+  record VoucherView(..., String createdBy, UUID replacesVoucherUid, UUID replacedByVoucherUid) {}   // two components
+}
+record VoucherReissued(EventMetadata metadata, UUID voucherUid, String code, UUID replacesVoucherUid,
+  String replacedCode, UUID branchUid, BigDecimal balance, String reason) implements DomainEvent {}  // "voucher.reissued"
+// Vouchers.issue with a chosen code: 422 weak_voucher_code (field code, members rule too_short | one_character |
+//   sequential, minLength 8): at least 8 letters/digits (dashes and spaces not counted), not one character
+//   repeated, not a run up or down.
+// At the till (VouchersImpl.spend): an unknown code counts against the cashier at the branch (SharedWindows kind
+//   "voucher-code", key tenant:user:branch); pharmacy.vouchers.wrong-code-limit (5) within wrong-code-window
+//   (PT15M) locks for wrong-code-lock (PT15M): 429 voucher_attempts_exceeded (field the payment's reference,
+//   retryAfterSeconds, Retry-After, members limit, windowMinutes), even for a right code.
+// SaleService.claimIdempotencyKey: a sale made by another user or at another branch is 422 idempotency_key_reused
+//   without its uid or number (a sale with no created_by_uid matches on its branch). No migration.
+// TillEvents.record: value with more decimals than the currency: 422 invalid_amount_precision.
+// sales V25: sales.vouchers + replaces_voucher_uid uuid, replaced_by_voucher_uid uuid (nullable, no default).
+
+// receivables
+record ReceivePaymentCommand(UUID customerUid, BigDecimal amount, String method, String reference, LocalDate date,
+  List<UUID> allocateTo, String currency, BigDecimal exchangeRate, boolean deposit) {}
+  // the eight-argument constructor stays (deposit false).
+// receivePayment: method required (422 payment_method_required, field method, member methods); under the
+//   customer's credit lock, an amount (in the base currency) above max(balance, 0) is 422 payment_exceeds_balance
+//   (field amount, members balance, amount, excess, currency) unless deposit; a deposit's excess above the approval
+//   limit is 403 approval_required CUSTOMER_DEPOSIT (amount the excess, reference "Deposit for <customer name>").
+//   Booked as before: Dr the money account / Cr 1100 for the whole payment (the excess is account credit).
+//   Checkout's excess left on account at the till is a deposit (same approval).
+
+// purchasing: SupplierDebitNotes.record: netAmount/vatAmount with too many decimals 422 invalid_amount_precision;
+//   VAT above round(net x 25%) 422 invalid_vat_amount (field vatAmount, members max, maxRatePercent); a supplier
+//   reference already on a debit note of the same supplier (any case) 422 duplicate_debit_note (field
+//   supplierReference, members number, supplierReference), checked under an advisory lock. The reference stays
+//   optional.
+// purchasing V12: partial unique index supplier_debit_notes_unique_reference (tenant_uid, supplier_uid,
+//   lower(supplier_reference)) where supplier_reference is not null, built only when no duplicates exist
+//   (otherwise a WARNING lists them and the application check alone holds).
+
+// fx: ExchangeRates.record: a rate more than pharmacy.fx.max-rate-change-percent (20) from the pair's rate in force
+//   (direct or inverse) is 403 approval_required FX_RATE_JUMP (amount = change %, reference "<BASE>/<QUOTE> <rate>",
+//   members previousRate, rate, changePercent, maxChangePercent) and not saved; approved, it is saved and audited
+//   EXCHANGE_RATE_JUMP. refresh() skips (logs) a provider rate past the same change.
+
+// finance
+void Ledger.postVoucherReissued(UUID voucherUid, String code, String replacedCode, UUID branchUid, LocalDate date,
+  BigDecimal balance);   // source VOUCHER, the new voucher's uid: Dr 2300 / Cr 2300 (2300 unchanged)
+## R5 stock (6 Dec 2026): the owner's stock decisions and edge hardening
+
+No migrations. New members are added at the end of their records.
+
+```java
+// inventory: StockService.receive / openingStock (every receive path: a goods receipt, opening stock, an import)
+//   Stock received into a batch already held takes the weighted average only when it is exact in minor units
+//   (Batch.averagedWith(held, quantity, value, scale) -> Optional, CostShare.average). Otherwise:
+//     - a batch number given by the user: 422 receipt_cost_not_exact, field batchNumber,
+//       members batch, product, batchUnitCost ("... Receive them under another batch number.");
+//     - the implicit batch "-" (a product without batches of its own): the units go to a batch of their own named
+//       after the receipt's reference (the GRN number), itself refused when held at a cost that does not average.
+//   A new or empty batch whose value does not share evenly over the units (a foreign-currency receipt) keeps the
+//   exact share; the remainder unit(s) go to batch "<batch>-R" (as break bulk does), never rounded.
+//   No rounding gain or loss is ever posted from a receipt (BatchCostAveraged.rounding is always 0).
+//   Cost-0 lines are allowed (bonus stock); they are flagged, not refused (decision 2).
+// StockSummaryView += long noCostBatches, long noCostQuantity   // batches held at cost 0 and their units
+// adjust: an increase of a controlled medicine needs CONTROLLED_ADJUSTMENT (always); a decrease keeps
+//   CONTROLLED_WRITE_OFF. StockControls.approveChange(controlled, increase, value, reference).
+// StockCounts.post: a controlled gain needs CONTROLLED_ADJUSTMENT, a controlled loss CONTROLLED_WRITE_OFF; a count
+//   with both needs both (one X-Approval header, two tokens).
+// events
+record OpeningStockRecorded(EventMetadata metadata, UUID productUid, String productName, UUID batchUid,
+  String batchNumber, int quantity, BigDecimal unitCost, BigDecimal value, UUID movementUid)
+  implements DomainEvent {}   // "stock.opening_recorded", after an OPENING movement worth more than 0
+
+// purchasing
+// ReceiptLineView += boolean noCost                       // unit cost 0
+// GoodsReceiptView += int noCostLines, int noCostQuantity
+// reports: GET /reports/stock-valuation, per branch += noCostBatches, noCostQuantity
+// (the no-cost members are cost fields: hidden without inventory.cost, CostFields.NAMES)
+
+// catalogue: PackagingService
+//   unitsPerPack above pharmacy.catalogue.max-units-per-pack (10000, PHARMACY_MAX_UNITS_PER_PACK):
+//   422 units_per_pack_too_large, field unitsPerPack, members maxUnitsPerPack, unitsPerPack.
+//   Every change of a pack link is audited: PACK_LINK_CHANGED (entity PackLink, before null on create; before and
+//   after hold packProductUid, packProduct "<name> (<sku>)", unitProductUid, unitProduct, unitsPerPack; nothing
+//   when unchanged) and PACK_LINK_REMOVED. Links already above the cap stay as they are.
+
+// platform.approval: ApprovalActions.CONTROLLED_ADJUSTMENT (in ALWAYS). Granted by approvals.grant as the others.
+
+// finance (FRD-11, #138): opening stock is booked
+// Postings.openingStock(value): Dr 1200 Inventory / Cr 3050 Opening Balance Equity, at the batch cost.
+void Ledger.postOpeningStock(UUID movementUid, String reference, UUID branchUid, LocalDate date, BigDecimal value);
+//   source type OPENING_STOCK, source uid the movement, number "OPN-<uid>"; LedgerReactions on OpeningStockRecorded.
+// Postings.opening(..., BigDecimal inventoryBooked): the opening balances' inventory first clears what 3050 holds
+//   (Dr 3050 up to its balance), and only the rest is Dr 1200, so stock booked line by line is not counted twice.
+// LedgerSources (reconciliation): OPENING_STOCK movements are expected to be posted from the pharmacy's first
+//   posted one onwards; older ones (before this release) are not reported as unposted. No backfill.
+// Ledger health: the daily balances still equal the journal; the opening stock recorded before this release
+//   stays outside the ledger (a known gap; read-only query in OwnerStockDecisionsTest.OWNER_GAP_QUERY).
+
+// delivery.edge (QA-AUTH-10 #124, QA-OPS-5 #85)
+@Component class TrustedProxies {   // pharmacy.edge.trusted-proxies (default "private"), pharmacy.edge.client-ip-header
+  boolean trusts(String address); boolean secure(HttpServletRequest request); }
+// ClientAddress.of(request, trusted): headers only from a trusted peer; X-Real-IP only in X-Real-IP mode;
+//   X-Forwarded-For from the right, skipping trusted hops.
+// SecurityHeaders: Strict-Transport-Security: max-age=31536000; includeSubDomains on HTTPS responses only
+//   (TLS, or X-Forwarded-Proto: https from a trusted proxy).
+// access: PUT /api/v1/payment-methods needs a recent sign-in (stepUp, 403 reauthentication_required, QA-AUTH-8 #102).
+// access: Passwords refuses long common passwords too (common_password): a repeated piece, a common word or keyboard
+//   walk with digits or symbols around it, after leet mapping (passwordpassword, Password1234567, qwertyuiop12345).
 ```

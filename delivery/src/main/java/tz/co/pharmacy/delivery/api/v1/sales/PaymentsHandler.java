@@ -68,8 +68,12 @@ public class PaymentsHandler {
     return ApiResponse.ok(Pages.slice(payments.tenantMethods()), "Payment methods retrieved");
   }
 
+  /**
+   * QA-AUTH-8 (#102): the methods' collection accounts (accountReference: the M-Pesa or
+   * mobile-money account customers pay into) need a recent sign-in, as other sensitive changes do.
+   */
   @PutMapping("/payment-methods")
-  @Access(scope = AccessScope.TENANT, permission = "settings.manage")
+  @Access(scope = AccessScope.TENANT, permission = "settings.manage", stepUp = true)
   public ApiResponse<TenantMethodView> saveTenantMethod(@RequestBody TenantMethodCommand body) {
     if (body == null) {
       throw Refusal.malformed("The request needs a body.");
@@ -148,4 +152,20 @@ public class PaymentsHandler {
 
   /** {@code reason}: why the voucher is voided (required). */
   public record VoidRequest(String reason) {}
+
+  /**
+   * A lost voucher: voided with the reason and its balance reissued under a new code (owner's
+   * decision of 6 Dec 2026), by those who may void one ({@code sales.refund}); above the approval
+   * limit a manager approves it (VOUCHER_REISSUE). The answer is the new voucher with its code in
+   * full, shown this once; the old voucher names it as {@code replacedByVoucherUid}.
+   */
+  @Idempotent
+  @PostMapping("/vouchers/{uid}/reissue")
+  @ResponseStatus(HttpStatus.CREATED)
+  @Access(scope = AccessScope.TENANT_OPTIONAL_BRANCH, permission = "sales.refund")
+  public ApiResponse<VoucherView> reissue(
+      @PathVariable UUID uid, @RequestBody(required = false) VoidRequest body) {
+    return ApiResponse.created(
+        vouchers.reissue(uid, body == null ? null : body.reason()), "Voucher reissued");
+  }
 }

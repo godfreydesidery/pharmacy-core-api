@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,8 @@ import tz.co.pharmacy.modules.fx.ports.inbound.RateCommand;
 import tz.co.pharmacy.modules.fx.ports.inbound.RateView;
 import tz.co.pharmacy.modules.fx.ports.outbound.FxTenant;
 import tz.co.pharmacy.modules.fx.ports.outbound.RateProvider;
+import tz.co.pharmacy.platform.approval.ApprovalActions;
+import tz.co.pharmacy.platform.approval.Approvals;
 import tz.co.pharmacy.platform.kernel.Checks;
 import tz.co.pharmacy.platform.kernel.Page;
 import tz.co.pharmacy.platform.kernel.PageQuery;
@@ -29,9 +32,13 @@ import tz.co.pharmacy.platform.kernel.Refusal;
 import tz.co.pharmacy.platform.kernel.TenantCalendar;
 import tz.co.pharmacy.platform.persistence.Keyset;
 import tz.co.pharmacy.platform.persistence.Specs;
+import tz.co.pharmacy.platform.persistence.audit.AuditLog;
 
 @Service
 class ExchangeRatesImpl implements ExchangeRates {
+
+  private static final org.slf4j.Logger log =
+      org.slf4j.LoggerFactory.getLogger(ExchangeRatesImpl.class);
 
   static final String MANUAL = "MANUAL";
 
@@ -41,6 +48,9 @@ class ExchangeRatesImpl implements ExchangeRates {
   private final RateProvider provider;
   private final Clock clock;
   private final TenantCalendar calendar;
+  private final Approvals approvals;
+  private final AuditLog audit;
+  private final BigDecimal maxChangePercent;
 
   ExchangeRatesImpl(
       ExchangeRateRepository rates,
@@ -48,7 +58,13 @@ class ExchangeRatesImpl implements ExchangeRates {
       FxTenant tenant,
       RateProvider provider,
       Clock clock,
-      TenantCalendar calendar) {
+      TenantCalendar calendar,
+      Approvals approvals,
+      AuditLog audit,
+      @Value("${pharmacy.fx.max-rate-change-percent:20}") BigDecimal maxChangePercent) {
+    this.approvals = approvals;
+    this.audit = audit;
+    this.maxChangePercent = maxChangePercent;
     this.calendar = calendar;
     this.rates = rates;
     this.currencies = currencies;
@@ -162,7 +178,58 @@ class ExchangeRatesImpl implements ExchangeRates {
       throw Refusal.invalid(
           "invalid_effective_on", "effectiveOn cannot be in the future.", "effectiveOn");
     }
-    return view(save(base, quote, Conversion.normalise(rate), on, MANUAL));
+    BigDecimal normalised = Conversion.normalise(rate);
+    Optional<BigDecimal> previous = previous(base, quote, on);
+    BigDecimal change = previous.map(last -> changePercent(last, normalised)).orElse(null);
+    if (change != null && change.compareTo(maxChangePercent) > 0) {
+      // QA-FX-1: a rate far from the last one is a typo until a manager says otherwise; refused,
+      // it is not saved, so the till keeps using the last rate.
+      String pair = base + "/" + quote + " " + normalised.stripTrailingZeros().toPlainString();
+      try {
+        approvals.require(ApprovalActions.FX_RATE_JUMP, change, pair);
+      } catch (Refusal refusal) {
+        throw refusal
+            .with("previousRate", previous.get().stripTrailingZeros())
+            .with("rate", normalised.stripTrailingZeros())
+            .with("changePercent", change)
+            .with("maxChangePercent", maxChangePercent);
+      }
+      ExchangeRate saved = save(base, quote, normalised, on, MANUAL);
+      Map<String, Object> details = new java.util.LinkedHashMap<>();
+      details.put("pair", base + "/" + quote);
+      details.put("previousRate", previous.get().stripTrailingZeros().toPlainString());
+      details.put("rate", normalised.stripTrailingZeros().toPlainString());
+      details.put("changePercent", change);
+      details.put("effectiveOn", on.toString());
+      audit.record(
+          "EXCHANGE_RATE_JUMP",
+          "ExchangeRate",
+          saved.getUid(),
+          Map.of("rate", previous.get().stripTrailingZeros().toPlainString()),
+          details);
+      return view(saved);
+    }
+    return view(save(base, quote, normalised, on, MANUAL));
+  }
+
+  /** The rate in force for the pair on {@code on} (direct or inverse), or empty when none. */
+  private Optional<BigDecimal> previous(String base, String quote, LocalDate on) {
+    try {
+      return Optional.of(latest(base, quote, on).rate());
+    } catch (Refusal none) {
+      if ("rate_missing".equals(none.reason())) {
+        return Optional.empty();
+      }
+      throw none;
+    }
+  }
+
+  /** How far {@code rate} is from {@code last}, in percent of {@code last} (2 decimals, up). */
+  static BigDecimal changePercent(BigDecimal last, BigDecimal rate) {
+    return rate.subtract(last)
+        .abs()
+        .multiply(BigDecimal.valueOf(100))
+        .divide(last, 2, java.math.RoundingMode.UP);
   }
 
   @Override
@@ -183,7 +250,18 @@ class ExchangeRatesImpl implements ExchangeRates {
         continue;
       }
       // Stored as foreign → base: base units per 1 foreign unit, the way documents quote it.
-      saved.add(view(save(quote, base, Conversion.invert(perBase), today, provider.name())));
+      BigDecimal rate = Conversion.invert(perBase);
+      Optional<BigDecimal> previous = previous(quote, base, today);
+      if (previous.isPresent()
+          && changePercent(previous.get(), rate).compareTo(maxChangePercent) > 0) {
+        // QA-FX-1: a provider's rate far from the last one is not used; a manager records the
+        // rate by hand (with an approval) if the market really moved that far.
+        log.warn(
+            "Exchange rate {}/{} from {} skipped: {} is more than {}% from the last rate {}",
+            quote, base, provider.name(), rate, maxChangePercent, previous.get());
+        continue;
+      }
+      saved.add(view(save(quote, base, rate, today, provider.name())));
     }
     return saved;
   }

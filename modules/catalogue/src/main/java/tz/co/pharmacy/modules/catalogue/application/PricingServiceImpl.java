@@ -102,6 +102,8 @@ class PricingServiceImpl implements PricingService {
       UUID uid,
       PriceListCommand c,
       tz.co.pharmacy.modules.catalogue.domain.PriceChange.Source source) {
+    // #123, #131: a price list applies at every branch.
+    tz.co.pharmacy.platform.kernel.AllBranches.require("a price list", null);
     String name = Checks.text(c.name(), "name", 120);
     if (uid == null
         ? lists.existsByNameIgnoreCase(name)
@@ -138,18 +140,25 @@ class PricingServiceImpl implements PricingService {
     // QA-PRICE-1: what the plan was, so that only what this save lowers is a manager's decision.
     // A plan given to other customers (another type, customer or insurer) counts as new: its
     // approved prices were approved for someone else.
+    // A plan out of its dates prices nothing and is left out of the checks (the owner's decision
+    // of 6 Dec 2026); one brought into its dates counts as switched on.
+    LocalDate today = calendar.today();
     boolean wasActive =
         uid != null
-            && list.isActive()
+            && list.validOn(today)
             && java.util.Objects.equals(list.getCustomerType(), type)
             && java.util.Objects.equals(list.getCustomerUid(), c.customerUid())
             && java.util.Objects.equals(list.getPayerUid(), c.payerUid());
     BigDecimal adjustmentBefore = list.getAdjustmentPercent();
     boolean active = c.active() == null || c.active();
+    boolean priced =
+        active
+            && (c.validFrom() == null || !today.isBefore(c.validFrom()))
+            && (c.validTo() == null || !today.isAfter(c.validTo()));
     // QA-PRICE-5: a switched-on plan's prices are judged against Normal; its medicines are held
     // first, so a Normal raise saved at the same moment waits, or is judged against these prices.
     Map<UUID, BigDecimal> normal = Map.of();
-    if (active) {
+    if (priced) {
       Set<UUID> held = new HashSet<>();
       list.getItems().forEach(i -> held.add(i.getProductUid()));
       if (c.items() != null) {
@@ -178,10 +187,10 @@ class PricingServiceImpl implements PricingService {
       // A save that names no items keeps the plan's own: a client that listed the plans (which
       // come without their items, PERF-11) cannot empty a plan by saving its name or dates. A
       // plan's prices are removed one by one (DELETE /pricing-plans/{plan}/prices/{product}).
-      if (active) {
+      if (priced) {
         // Its kept prices count only when this save switches the plan on.
         requireDeepPlan(
-            name, list.getItems(), before, wasActive, adjustmentBefore, adjustment, normal, false);
+            name, list.getItems(), before, wasActive, adjustmentBefore, adjustment, normal);
       }
       PriceList saved = lists.saveAndFlush(list);
       return view(saved, names(saved.getItems().stream().map(PriceListItem::getProductUid)));
@@ -216,17 +225,10 @@ class PricingServiceImpl implements PricingService {
         throw Refusal.invalid("product_not_found", "No such product.", "items");
       }
     }
-    if (active) {
-      requireDeepPlan(
-          name,
-          items,
-          before,
-          wasActive,
-          adjustmentBefore,
-          adjustment,
-          normal,
-          source == tz.co.pharmacy.modules.catalogue.domain.PriceChange.Source.IMPORT);
+    if (priced) {
+      requireDeepPlan(name, items, before, wasActive, adjustmentBefore, adjustment, normal);
     }
+    warnBelowCost(name, items, before);
     list.items(items);
     PriceList saved = lists.saveAndFlush(list);
     Map<String, BigDecimal> after = new HashMap<>();
@@ -255,6 +257,7 @@ class PricingServiceImpl implements PricingService {
   @Override
   @Transactional
   public void deletePriceList(UUID uid) {
+    tz.co.pharmacy.platform.kernel.AllBranches.require("a price list", null);
     lists.delete(
         lists
             .findByUid(uid)
@@ -301,8 +304,32 @@ class PricingServiceImpl implements PricingService {
     }
     // QA-PRICE-1: a branch price sells to every walk-in there; as deep below Normal as a deep
     // promotion, it is a manager's decision too (a new or lower price; raising one needs none).
+    // QA-PRICE-8: the approval names the branch, the medicine and the price; 0 always asks.
+    String branchName = deep.branchName(branchUid);
+    String at = "at " + (branchName == null ? "branch" : branchName);
     if (existing.isEmpty() || price.compareTo(existing.get().getPrice()) < 0) {
-      requireDeep(below(normal, price), product.getName());
+      BigDecimal percent = DeepPrices.depth(normal, price);
+      if (percent != null) {
+        deep.requireOne(
+            percent,
+            "Branch price "
+                + at
+                + ": "
+                + new DeepPrices.Priced(product.getName(), product.getSku(), 1, price, percent)
+                    .shown(),
+            false);
+      }
+    }
+    if (existing.isEmpty() || price.compareTo(existing.get().getPrice()) != 0) {
+      DeepPrices.warnBelowCost(
+          productUid,
+          product.getName(),
+          product.getSku(),
+          null,
+          at,
+          price,
+          product.getCostPrice(),
+          "price");
     }
     existing.ifPresentOrElse(
         b -> b.price(Amounts.money(price)),
@@ -366,10 +393,18 @@ class PricingServiceImpl implements PricingService {
             : promotions
                 .findByUid(uid)
                 .orElseThrow(() -> Refusal.notFound("promotion_not_found", "No such promotion."));
+    boolean everyBranch =
+        c.branchUid() == null || (uid != null && promotion.getBranchUid() == null);
+    if (everyBranch) {
+      // #123: one for every branch is created, changed or switched on only by someone who works
+      // at every branch.
+      tz.co.pharmacy.platform.kernel.AllBranches.require(
+          "a promotion for every branch", "branchUid");
+    }
     boolean active = c.active() == null || c.active();
     if (active) {
       // FRD-8: a promotion deeper than the till's maximum discount is a manager's decision.
-      requireDeep(percent, name);
+      deep.requirePromotion(percent, name, everyBranch);
     }
     promotion.change(
         name, percent, c.productUid(), c.categoryUid(), c.branchUid(), from, to, active);
@@ -391,6 +426,10 @@ class PricingServiceImpl implements PricingService {
         promotions
             .findByUid(uid)
             .orElseThrow(() -> Refusal.notFound("promotion_not_found", "No such promotion."));
+    if (promotion.getBranchUid() == null) {
+      tz.co.pharmacy.platform.kernel.AllBranches.require(
+          "a promotion for every branch", "branchUid");
+    }
     promotion.switchOff();
     return view(
         promotion,
@@ -462,9 +501,13 @@ class PricingServiceImpl implements PricingService {
       String source = "RETAIL";
       String label = null;
       boolean unpriced = false;
+      // #130: the layers that take the price below Normal (branch or plan price, plan rule,
+      // promotion); the till asks a manager when they stack past the maximum discount.
+      int layers = 0;
       if (branch.containsKey(product.getUid())) {
         price = branch.get(product.getUid());
         source = "BRANCH";
+        layers = below(retail, price) ? 1 : 0;
       }
       if (list.isPresent()) {
         PriceList l = list.get();
@@ -476,8 +519,11 @@ class PricingServiceImpl implements PricingService {
           price = item.get().getPrice();
           source = "LIST";
           label = l.getName();
+          layers = below(retail, price) ? 1 : 0;
         } else if (l.getAdjustmentPercent() != null) {
-          price = adjust(price, l.getAdjustmentPercent());
+          BigDecimal ruled = adjust(price, l.getAdjustmentPercent());
+          layers += ruled.compareTo(price) < 0 ? 1 : 0;
+          price = ruled;
           source = "LIST";
           label = l.getName();
         } else {
@@ -506,6 +552,7 @@ class PricingServiceImpl implements PricingService {
         source = "PROMOTION";
         label = best.getName();
         promotionUid = best.getUid();
+        layers++;
       }
       BigDecimal cost = product.getCostPrice();
       out.add(
@@ -518,9 +565,15 @@ class PricingServiceImpl implements PricingService {
               label,
               cost != null && price.compareTo(cost) < 0,
               unpriced,
-              promotionUid));
+              promotionUid,
+              layers));
     }
     return out;
+  }
+
+  /** Whether {@code price} is below the Normal Sale price {@code retail}. */
+  private static boolean below(BigDecimal retail, BigDecimal price) {
+    return retail != null && price != null && price.compareTo(retail) < 0;
   }
 
   /** The plan chosen for a sale: active and in its dates, or 422 price_plan_not_found. */
@@ -647,6 +700,8 @@ class PricingServiceImpl implements PricingService {
                     () -> Refusal.notFound("price_list_not_found", "No such pricing plan."));
     Set<UUID> tree = c.categoryUid() == null ? null : descendants(c.categoryUid());
     if (apply) {
+      // #123, #131: Normal Sale and the plans apply at every branch.
+      tz.co.pharmacy.platform.kernel.AllBranches.require("prices for every branch", "plan");
       // QA-PRICE-5: every medicine it may change is held (in one order, so two bulk updates or an
       // import cannot deadlock) before its prices are read and checked. A preview holds nothing.
       deep.hold(tree == null ? products.activeUids() : products.activeUidsIn(tree));
@@ -659,7 +714,8 @@ class PricingServiceImpl implements PricingService {
     }
     boolean onlyMissing = list != null && Boolean.TRUE.equals(c.onlyMissing());
     List<BulkLine> lines = new ArrayList<>();
-    BigDecimal deepest = null;
+    List<DeepPrices.Priced> lowered = new ArrayList<>();
+    Map<UUID, Product> byUid = new HashMap<>();
     for (Product p : products.findAll(org.springframework.data.domain.Sort.by("name"))) {
       if (!p.isActive()
           || (tree != null && (p.getCategory() == null || !tree.contains(p.getCategory().getUid())))
@@ -675,29 +731,46 @@ class PricingServiceImpl implements PricingService {
         continue;
       }
       lines.add(new BulkLine(p.getUid(), p.getSku(), p.getName(), old, target, rounded.note()));
-      if (list != null && (old == null || target.compareTo(old) < 0)) {
-        deepest = deeper(deepest, below(p.getSellingPrice(), target));
+      byUid.put(p.getUid(), p);
+      BigDecimal depth = DeepPrices.depth(p.getSellingPrice(), target);
+      if (list != null && depth != null && (old == null || target.compareTo(old) < 0)) {
+        lowered.add(new DeepPrices.Priced(p.getName(), p.getSku(), 1, target, depth));
       }
     }
     String planName = list == null ? PriceHistory.NORMAL_SALE : list.getName();
     if (!apply) {
       return new BulkResult(planName, lines, false);
     }
-    if (list != null && list.isActive()) {
-      // QA-PRICE-1: the plan's prices it lowers, as deep below Normal as a deep promotion.
-      requireDeep(deepest, list.getName());
+    if (list != null && list.validOn(calendar.today())) {
+      // QA-PRICE-1: the plan's prices it lowers, as deep below Normal as a deep promotion; one
+      // approval naming them (QA-PRICE-8).
+      deep.requirePlan(list.getName(), lowered, null);
     }
     if (list == null) {
-      // QA-PRICE-3: Normal prices it raises so far that a plan or branch price of the medicine
-      // ends up deep below them: one approval for the update, at the deepest.
+      // QA-PRICE-3, #137: Normal prices it raises so far that a plan or branch price of the
+      // medicine ends up deep below them, cuts by more than the maximum, and prices of 0: one
+      // approval for the update, at the deepest, naming every one.
       deep.requireFor(
-          deep.deepened(
+          deep.judged(
               lines.stream()
                   .map(
                       l ->
                           new DeepPrices.NormalChange(
                               l.productUid(), l.code(), l.name(), l.oldPrice(), l.newPrice()))
-                  .toList()));
+                  .toList()),
+          true);
+    }
+    for (BulkLine l : lines) {
+      Product p = byUid.get(l.productUid());
+      DeepPrices.warnBelowCost(
+          l.productUid(),
+          l.name(),
+          l.code(),
+          list == null ? null : list.getName(),
+          null,
+          l.newPrice(),
+          p == null ? null : p.getCostPrice(),
+          null);
     }
     Map<UUID, BigDecimal> newPrices = new HashMap<>();
     lines.forEach(l -> newPrices.put(l.productUid(), l.newPrice()));
@@ -807,6 +880,8 @@ class PricingServiceImpl implements PricingService {
   @Transactional
   public GridRow setPrice(UUID productUid, UUID planUid, int minQuantity, BigDecimal price) {
     int min = Math.max(1, minQuantity);
+    // #123, #131: Normal Sale and the plans apply at every branch.
+    tz.co.pharmacy.platform.kernel.AllBranches.require("prices for every branch", "plan");
     // QA-PRICE-5: held before anything is read: a Normal cell is checked against the plan and
     // branch prices, a plan cell against Normal, and either may be saved at the same moment as the
     // other.
@@ -823,11 +898,23 @@ class PricingServiceImpl implements PricingService {
         throw Refusal.invalid("invalid_price", "Every medicine has a Normal Sale price.", "price");
       }
       BigDecimal before = product.getSellingPrice();
-      // QA-PRICE-3: raised so far that a plan or branch price of it ends up deep below it.
+      // QA-PRICE-3: raised so far that a plan or branch price of it ends up deep below it; #137:
+      // cut by more than the maximum discount, or set to 0.
       deep.changed(
           List.of(
               new DeepPrices.NormalChange(
                   productUid, product.getSku(), product.getName(), before, Amounts.money(price))));
+      if (before == null || price.compareTo(before) != 0) {
+        DeepPrices.warnBelowCost(
+            productUid,
+            product.getName(),
+            product.getSku(),
+            null,
+            null,
+            price,
+            product.getCostPrice(),
+            "price");
+      }
       product.reprice(Amounts.money(price));
       history.record(
           productUid,
@@ -851,9 +938,32 @@ class PricingServiceImpl implements PricingService {
               .map(PriceListItem::getPrice)
               .findFirst()
               .orElse(null);
-      if (list.isActive() && price != null && (before == null || price.compareTo(before) < 0)) {
-        // QA-PRICE-1: a new or lower price in the plan, as deep as a deep promotion.
-        requireDeep(below(normal, price), list.getName());
+      if (list.validOn(calendar.today())
+          && price != null
+          && (before == null || price.compareTo(before) < 0)) {
+        // QA-PRICE-1: a new or lower price in the plan, as deep as a deep promotion. QA-PRICE-8:
+        // the approval names the plan, the medicine and the price, so it covers only this one.
+        BigDecimal percent = DeepPrices.depth(normal, price);
+        if (percent != null) {
+          deep.requireOne(
+              percent,
+              tz.co.pharmacy.platform.approval.ApprovalReference.fit(list.getName(), 60)
+                  + ": "
+                  + new DeepPrices.Priced(product.getName(), product.getSku(), min, price, percent)
+                      .shown(),
+              true);
+        }
+      }
+      if (price != null && (before == null || price.compareTo(before) != 0)) {
+        DeepPrices.warnBelowCost(
+            productUid,
+            product.getName(),
+            product.getSku(),
+            list.getName(),
+            null,
+            price,
+            product.getCostPrice(),
+            "price");
       }
       List<PriceListItem> replacement = new ArrayList<>();
       for (PriceListItem i : list.getItems()) {
@@ -1126,44 +1236,29 @@ class PricingServiceImpl implements PricingService {
   }
 
   /**
-   * QA-PRICE-1: a price more than the pharmacy's maximum discount below the medicine's Normal Sale
-   * price is a manager's decision, wherever it is set: a promotion (FRD-8), a plan's price or rule,
-   * a branch price. One rule, so the owner sets one policy: the till's maximum discount, the
-   * DEEP_PROMOTION approval, {@code percent} (how far below Normal) its amount. Null needs none.
-   * The other order, a Normal price raised above prices already set, is QA-PRICE-3 ({@link
-   * DeepPrices}).
-   */
-  private void requireDeep(BigDecimal percent, String reference) {
-    deep.require(percent, reference);
-  }
-
-  /**
-   * {@link #requireDeep} for a plan's save: only what it lowers counts (a new or lower price, a new
-   * or deeper rule), so a plan whose deep prices were approved is saved or imported again without
-   * asking for them again; every price and the rule when the save switches the plan on or gives it
-   * to other customers ({@code wasActive} false), as a switched-off plan prices nothing. One
-   * approval covers the save, at its deepest percent. {@code normal}: the medicines' Normal prices
-   * read once they were held (QA-PRICE-5).
-   *
-   * <p>{@code imported} (QA-IMP-2): the reference names what the file prices too deep, the deepest
-   * first, as {@code <plan>: <name> (<code>): <price> and N more #<digest>}, the digest covering
-   * every such price (code, quantity break, price, percent), so an approval for one file never
-   * approves another; the 403 lists them ({@code items}).
+   * QA-PRICE-1: a plan's save is a manager's decision for what it lowers more than the pharmacy's
+   * maximum discount below the medicines' Normal Sale prices (a new or lower price, a new or deeper
+   * rule; a price of 0 always), so a plan whose deep prices were approved is saved or imported
+   * again without asking for them again; every price and the rule when the save switches the plan
+   * on, brings it into its dates or gives it to other customers ({@code wasActive} false), as a
+   * plan off or out of its dates prices nothing. One DEEP_PRICE approval covers the save, at its
+   * deepest percent, naming every such price (QA-PRICE-8, {@link DeepPrices#requirePlan}), whether
+   * the plan is saved by hand or imported. {@code normal}: the medicines' Normal prices read once
+   * they were held (QA-PRICE-5).
    */
   private void requireDeepPlan(
-      String reference,
+      String plan,
       java.util.Collection<PriceListItem> items,
       Map<String, BigDecimal> before,
       boolean wasActive,
       BigDecimal adjustmentBefore,
       BigDecimal adjustment,
-      Map<UUID, BigDecimal> normal,
-      boolean imported) {
-    BigDecimal deepest = null;
+      Map<UUID, BigDecimal> normal) {
+    BigDecimal rule = null;
     if (adjustment != null
         && adjustment.signum() < 0
         && (!wasActive || adjustmentBefore == null || adjustment.compareTo(adjustmentBefore) < 0)) {
-      deepest = adjustment.negate();
+      rule = adjustment.negate().setScale(2, java.math.RoundingMode.UP);
     }
     List<PriceListItem> lowered =
         items.stream()
@@ -1174,8 +1269,7 @@ class PricingServiceImpl implements PricingService {
                   return old == null || i.getPrice().compareTo(old) < 0;
                 })
             .toList();
-    record DeepItem(Product product, PriceListItem item, BigDecimal percent) {}
-    List<DeepItem> deepItems = new ArrayList<>();
+    List<DeepPrices.Priced> priced = new ArrayList<>();
     if (!lowered.isEmpty()) {
       Map<UUID, Product> byUid =
           products
@@ -1183,70 +1277,60 @@ class PricingServiceImpl implements PricingService {
               .stream()
               .collect(Collectors.toMap(Product::getUid, Function.identity()));
       for (PriceListItem i : lowered) {
-        Product product = byUid.get(i.getProductUid());
-        BigDecimal percent = below(normal.get(i.getProductUid()), i.getPrice());
-        deepest = deeper(deepest, percent);
-        if (product != null && deep.deep(percent)) {
-          deepItems.add(new DeepItem(product, i, percent));
+        BigDecimal percent = DeepPrices.depth(normal.get(i.getProductUid()), i.getPrice());
+        if (percent != null) {
+          Product product = byUid.get(i.getProductUid());
+          priced.add(
+              new DeepPrices.Priced(
+                  product == null ? "?" : product.getName(),
+                  product == null ? null : product.getSku(),
+                  i.getMinQuantity(),
+                  i.getPrice(),
+                  percent));
         }
       }
     }
-    if (!imported || deepItems.isEmpty() || !deep.deep(deepest)) {
-      requireDeep(deepest, reference);
-      return;
-    }
-    List<DeepItem> ordered =
-        deepItems.stream()
-            .sorted(
-                Comparator.comparing(DeepItem::percent)
-                    .reversed()
-                    .thenComparing(d -> d.product().getSku() == null ? "" : d.product().getSku())
-                    .thenComparing(d -> d.item().getMinQuantity()))
-            .toList();
-    List<String> shown =
-        ordered.stream()
-            .map(
-                d ->
-                    tz.co.pharmacy.platform.approval.ApprovalReference.product(
-                            d.product().getName(), d.product().getSku())
-                        + (d.item().getMinQuantity() > 1
-                            ? " (" + d.item().getMinQuantity() + "+)"
-                            : "")
-                        + ": "
-                        + Amounts.money(d.item().getPrice()).toPlainString()
-                        + ", "
-                        + d.percent().toPlainString()
-                        + "%")
-            .toList();
-    List<String> content =
-        ordered.stream()
-            .map(
-                d ->
-                    d.product().getSku()
-                        + "\t"
-                        + d.item().getMinQuantity()
-                        + "\t"
-                        + Amounts.money(d.item().getPrice()).toPlainString()
-                        + "\t"
-                        + d.percent().toPlainString())
-            .toList();
-    String head = tz.co.pharmacy.platform.approval.ApprovalReference.fit(reference, 60) + ": ";
-    deep.require(
-        deepest,
-        tz.co.pharmacy.platform.approval.ApprovalReference.of(head, shown, content),
-        shown);
+    deep.requirePlan(plan, priced, rule);
   }
 
   /**
-   * How far {@code price} is below {@code normal}, in percent rounded up to the cent (so a price a
-   * fraction past the maximum counts as past it); null when it is not below.
+   * The owner's decision of 6 Dec 2026: a plan's new or changed prices below the medicine's cost
+   * are saved, with a {@code below_cost} warning each.
    */
-  private static BigDecimal below(BigDecimal normal, BigDecimal price) {
-    return DeepPrices.below(normal, price);
-  }
-
-  private static BigDecimal deeper(BigDecimal a, BigDecimal b) {
-    return DeepPrices.deeper(a, b);
+  private void warnBelowCost(
+      String plan, List<PriceListItem> items, Map<String, BigDecimal> before) {
+    List<Integer> changed = new ArrayList<>();
+    for (int n = 0; n < items.size(); n++) {
+      PriceListItem i = items.get(n);
+      BigDecimal old = before.get(i.getProductUid() + ":" + i.getMinQuantity());
+      if (old == null || old.compareTo(i.getPrice()) != 0) {
+        changed.add(n);
+      }
+    }
+    if (changed.isEmpty()) {
+      return;
+    }
+    Map<UUID, Product> byUid =
+        products
+            .findByUidIn(
+                changed.stream().map(n -> items.get(n).getProductUid()).distinct().toList())
+            .stream()
+            .collect(Collectors.toMap(Product::getUid, Function.identity()));
+    for (int n : changed) {
+      PriceListItem i = items.get(n);
+      Product product = byUid.get(i.getProductUid());
+      if (product != null) {
+        DeepPrices.warnBelowCost(
+            product.getUid(),
+            product.getName(),
+            product.getSku(),
+            plan,
+            null,
+            i.getPrice(),
+            product.getCostPrice(),
+            "items[" + n + "].price");
+      }
+    }
   }
 
   private Map<UUID, String> names(java.util.stream.Stream<UUID> uids) {

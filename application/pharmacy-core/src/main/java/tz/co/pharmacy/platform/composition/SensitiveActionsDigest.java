@@ -132,16 +132,22 @@ class SensitiveActionsDigest {
           Map.entry("REFUND", "kurejesha fedha"),
           Map.entry("LATE_RETURN", "kurudisha bidhaa baada ya muda wa kurudisha"),
           Map.entry("STOCK_WRITE_OFF", "kufuta bidhaa"),
+          Map.entry("CONTROLLED_ADJUSTMENT", "kuongeza dawa inayodhibitiwa"),
           Map.entry("CONTROLLED_WRITE_OFF", "kufuta dawa inayodhibitiwa"),
           Map.entry("LATE_OPENING_STOCK", "bidhaa za mwanzo katika tawi lililokwisha kuuza"),
           Map.entry("VOUCHER", "vocha"),
           Map.entry("DEEP_DISCOUNT", "punguzo zaidi ya kiwango cha juu"),
+          Map.entry("DEEP_PRICE", "bei iliyo chini ya kiwango cha juu cha punguzo"),
           Map.entry("DEEP_PROMOTION", "ofa yenye punguzo zaidi ya kiwango cha juu"),
           Map.entry("PERIOD_UNLOCK", "kufungua kipindi kilichofungwa cha hesabu"),
           Map.entry("SCHEDULE_CHANGE", "kubadilisha daraja la utoaji wa dawa"),
           Map.entry("CREDIT_WRITE_OFF", "kufuta deni la mteja"),
           Map.entry("SHIFT_VARIANCE", "kufunga zamu yenye tofauti ya fedha"),
-          Map.entry("TRANSFER_SHORTFALL", "upungufu wa uhamisho"));
+          Map.entry("TRANSFER_SHORTFALL", "upungufu wa uhamisho"),
+          Map.entry("CUSTOMER_DEPOSIT", "amana ya mteja"),
+          Map.entry("DEBIT_NOTE", "hati ya madai ya ziada"),
+          Map.entry("FX_RATE_JUMP", "kiwango cha ubadilishaji kilichobadilika sana"),
+          Map.entry("VOUCHER_REISSUE", "kutoa upya vocha iliyopotea"));
 
   /** One action in the digest. */
   record Item(Kind kind, Instant at, String actor, String what) {}
@@ -321,7 +327,9 @@ class SensitiveActionsDigest {
         Kind kind =
             self
                 ? Kind.SELF_APPROVALS
-                : approved.equals("DEEP_DISCOUNT") || approved.equals("DEEP_PROMOTION")
+                : approved.equals("DEEP_DISCOUNT")
+                        || approved.equals("DEEP_PRICE")
+                        || approved.equals("DEEP_PROMOTION")
                     ? Kind.DISCOUNTS
                     : Kind.APPROVALS;
         String english = approved.toLowerCase(Locale.ROOT).replace('_', ' ');

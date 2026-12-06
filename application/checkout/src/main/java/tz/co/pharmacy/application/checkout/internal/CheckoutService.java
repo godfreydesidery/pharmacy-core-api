@@ -229,7 +229,10 @@ class CheckoutService implements Checkout {
                 product.schedule() == null ? Schedule.OTC.name() : product.schedule().name(),
                 promoted ? priced.promotionUid() : null,
                 promoted ? priced.label() : null,
-                product.taxCategory()));
+                product.taxCategory(),
+                // #130: what the line's price stands on, for a stacked discount past the maximum.
+                priced == null ? null : priced.retailPrice(),
+                priced == null ? 0 : priced.discountLayers()));
       }
     }
     requireControlledPrescription(command, products);
@@ -615,7 +618,10 @@ class CheckoutService implements Checkout {
               null,
               List.of(),
               null,
-              null));
+              null,
+              // Left on account at the cashier's request: a deposit (owner's decision of 6 Dec
+              // 2026), with a manager's approval above the approval limit.
+              true));
     }
     if (quote != null && quote.covered().signum() > 0) {
       insurance.createClaim(

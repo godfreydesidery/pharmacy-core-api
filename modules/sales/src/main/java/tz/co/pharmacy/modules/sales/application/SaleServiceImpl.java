@@ -182,6 +182,14 @@ class SaleServiceImpl implements SaleService {
     }
     sales.holdLock("sale:" + ExecutionContext.requireTenant() + ":" + key.trim());
     Optional<Sale> made = sales.findByIdempotencyKey(key.trim());
+    if (made.isPresent() && !madeByCaller(made.get())) {
+      // QA-SALES-4: the key is the caller's (user and branch). Another cashier or branch that
+      // sends it gets no one else's sale, not even its number.
+      throw Refusal.invalid(
+          "idempotency_key_reused",
+          "This idempotency key was already used by another till; a new sale needs a new key.",
+          "idempotencyKey");
+    }
     if (made.isPresent()
         && requestFingerprint != null
         && made.get().getRequestFingerprint() != null
@@ -198,6 +206,135 @@ class SaleServiceImpl implements SaleService {
     return made.map(SaleServiceImpl::view);
   }
 
+  /**
+   * FRD-8 and #130 (the owner's decision of 6 Dec 2026): discounts may stack, but a manager
+   * approves (DEEP_DISCOUNT) a sale whose discount is deeper than the pharmacy's maximum, or with a
+   * line whose discounts together take it more than the maximum below its Normal Sale price: the
+   * branch or plan price, the plan's rule and the promotion that priced it, then the sale's
+   * discount, when two or more of them apply (one alone was approved where it was set, or is the
+   * sale's discount itself).
+   *
+   * <p>One approval for the sale, bound to its reference (QA-APPR-1): the checkout's idempotency
+   * key, which stays the same when the till sends the sale again with the approval (the sale number
+   * may not). With only the sale's discount past the maximum: amount that percent, reference {@code
+   * Sale <key>}, as before. With stacked lines: amount the deepest line's discount off Normal (at
+   * least the sale's discount), reference {@code Sale <key>: <medicine>: <price>, <percent>%} for
+   * one line, or the deepest one's, "and N more" and a digest of every one for several; the 403
+   * lists them ({@code items}).
+   */
+  private void requireDiscountApproval(
+      RecordSaleCommand command, List<SaleLineCommand> lines, BigDecimal discountPercent) {
+    BigDecimal max = settings.maxDiscountPercent();
+    if (max == null) {
+      return;
+    }
+    String key = command.idempotencyKey();
+    String sale = key == null || key.isBlank() ? "Sale discount" : "Sale " + key.trim();
+    List<StackedLine> stacked = stacked(lines, discountPercent, max);
+    if (stacked.isEmpty()) {
+      if (discountPercent.compareTo(max) > 0) {
+        // FRD-8: deeper than the pharmacy's maximum, a manager approves it; the approval's amount
+        // is the discount percent it covers (up to).
+        approvals.require(ApprovalActions.DEEP_DISCOUNT, discountPercent, sale);
+      }
+      return;
+    }
+    List<StackedLine> ordered =
+        stacked.stream()
+            .sorted(
+                java.util.Comparator.comparing(StackedLine::percent)
+                    .reversed()
+                    .thenComparing(StackedLine::name))
+            .toList();
+    BigDecimal amount = ordered.getFirst().percent().max(discountPercent);
+    List<String> items = ordered.stream().map(StackedLine::shown).toList();
+    String head = sale + ": ";
+    String reference =
+        items.size() == 1
+            ? tz.co.pharmacy.platform.approval.ApprovalReference.fit(
+                head + items.getFirst(), tz.co.pharmacy.platform.approval.ApprovalReference.MAX)
+            : tz.co.pharmacy.platform.approval.ApprovalReference.of(
+                head, items, ordered.stream().map(StackedLine::content).toList());
+    approvals.require(ApprovalActions.DEEP_DISCOUNT, amount, reference, items);
+  }
+
+  /** A sale line whose discounts together go past the maximum (#130). */
+  private record StackedLine(
+      UUID productUid, String name, BigDecimal normal, BigDecimal net, BigDecimal percent) {
+
+    String shown() {
+      return (name == null ? "?" : name)
+          + ": "
+          + Amounts.money(net).toPlainString()
+          + " (Normal "
+          + Amounts.money(normal).toPlainString()
+          + "), "
+          + percent.toPlainString()
+          + "%";
+    }
+
+    String content() {
+      return productUid
+          + "	"
+          + Amounts.money(normal).toPlainString()
+          + "	"
+          + Amounts.money(net).toPlainString()
+          + "	"
+          + percent.toPlainString();
+    }
+  }
+
+  /**
+   * The sale's products (once each, however many batches they come from) whose price after the
+   * sale's discount is more than {@code max} below their Normal Sale price, through two or more
+   * discount layers.
+   */
+  private static List<StackedLine> stacked(
+      List<SaleLineCommand> lines, BigDecimal discountPercent, BigDecimal max) {
+    BigDecimal hundred = new BigDecimal("100");
+    boolean tillDiscount = discountPercent.signum() > 0;
+    java.util.Map<UUID, StackedLine> out = new java.util.LinkedHashMap<>();
+    for (SaleLineCommand line : lines) {
+      BigDecimal normal = line.normalPrice();
+      if (line.productUid() == null
+          || out.containsKey(line.productUid())
+          || normal == null
+          || normal.signum() <= 0
+          || line.unitPrice() == null
+          || line.discountLayers() + (tillDiscount ? 1 : 0) < 2) {
+        continue;
+      }
+      BigDecimal net =
+          line.unitPrice()
+              .multiply(hundred.subtract(discountPercent))
+              .divide(hundred, 6, java.math.RoundingMode.HALF_UP);
+      if (net.compareTo(normal) >= 0) {
+        continue;
+      }
+      BigDecimal percent =
+          normal.subtract(net).multiply(hundred).divide(normal, 2, java.math.RoundingMode.UP);
+      if (percent.compareTo(max) > 0) {
+        out.put(
+            line.productUid(),
+            new StackedLine(line.productUid(), line.productName(), normal, net, percent));
+      }
+    }
+    return List.copyOf(out.values());
+  }
+
+  /**
+   * Whether the sale was made by the caller at the caller's branch: the scope of its idempotency
+   * key. A sale from before actor uids were kept (none recorded) matches on the branch alone.
+   */
+  private static boolean madeByCaller(Sale sale) {
+    UUID branch = ExecutionContext.branchUid().orElse(null);
+    if (!java.util.Objects.equals(branch, sale.getBranchUid())) {
+      return false;
+    }
+    UUID maker = sale.getCreatedByUid();
+    return maker == null || maker.equals(ExecutionContext.actor().uid());
+  }
+
   @Override
   @Transactional
   public SaleView record(RecordSaleCommand command) {
@@ -206,25 +343,11 @@ class SaleServiceImpl implements SaleService {
     List<SaleLineCommand> lineCommands = Checks.notEmpty(command.lines(), "lines");
     BigDecimal discountPercent = Checks.percent(command.discountPercent(), "discountPercent");
     shifts.requireOpenShift();
-    if (discountPercent.signum() > 0) {
-      if (!ExecutionContext.permits(DISCOUNT_PERMISSION)) {
-        throw Refusal.invalid(
-            "discount_not_allowed", "You may not give a discount.", "discountPercent");
-      }
-      BigDecimal max = settings.maxDiscountPercent();
-      if (max != null && discountPercent.compareTo(max) > 0) {
-        // FRD-8: deeper than the pharmacy's maximum, a manager approves it; the approval's amount
-        // is the discount percent it covers (up to).
-        // The approval is bound to its reference (QA-APPR-1): the checkout's idempotency key, which
-        // stays the same when the till sends the sale again with the approval (the sale number
-        // may not).
-        String key = command.idempotencyKey();
-        approvals.require(
-            ApprovalActions.DEEP_DISCOUNT,
-            discountPercent,
-            key == null || key.isBlank() ? "Sale discount" : "Sale " + key.trim());
-      }
+    if (discountPercent.signum() > 0 && !ExecutionContext.permits(DISCOUNT_PERMISSION)) {
+      throw Refusal.invalid(
+          "discount_not_allowed", "You may not give a discount.", "discountPercent");
     }
+    requireDiscountApproval(command, lineCommands, discountPercent);
     PrescriptionDetails prescription = command.prescription();
     boolean prescriptionRequired =
         lineCommands.stream().anyMatch(SaleLineCommand::prescriptionRequired);

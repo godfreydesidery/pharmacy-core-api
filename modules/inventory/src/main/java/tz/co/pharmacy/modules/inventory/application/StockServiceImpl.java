@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tz.co.pharmacy.modules.inventory.domain.Batch;
+import tz.co.pharmacy.modules.inventory.domain.CostShare;
 import tz.co.pharmacy.modules.inventory.domain.Movement;
 import tz.co.pharmacy.modules.inventory.domain.ProductRecord;
 import tz.co.pharmacy.modules.inventory.domain.SerialUnit;
@@ -22,6 +23,7 @@ import tz.co.pharmacy.modules.inventory.domain.StockLevel;
 import tz.co.pharmacy.modules.inventory.domain.Transfer;
 import tz.co.pharmacy.modules.inventory.domain.TransferLine;
 import tz.co.pharmacy.modules.inventory.events.BatchCostAveraged;
+import tz.co.pharmacy.modules.inventory.events.OpeningStockRecorded;
 import tz.co.pharmacy.modules.inventory.events.StockAdjusted;
 import tz.co.pharmacy.modules.inventory.events.StockLow;
 import tz.co.pharmacy.modules.inventory.persistence.BatchRepository;
@@ -353,8 +355,9 @@ class StockServiceImpl implements StockService, ProductSnapshots {
     // Asked only of an adjustment that can be made. An increase names itself in the reference, so
     // an approval given for a reduction never lets stock be added, nor the other way round.
     if (!controls.isCovered()) {
-      controls.approveWriteOff(
+      controls.approveChange(
           controls.controlled(productUid),
+          change > 0,
           controls.approvalValue(batch, change),
           product.getName()
               + " batch "
@@ -790,8 +793,8 @@ class StockServiceImpl implements StockService, ProductSnapshots {
     UUID productUid = Checks.required(command.productUid(), "productUid");
     int quantity = Checks.positive(command.quantity(), "quantity");
     Checks.notNegative(command.unitCost(), "unitCost");
-    // The cost as given, to its last decimal (a foreign price at the receipt's rate has four): the
-    // batch keeps cents, and the difference is posted (MON-9).
+    // The cost as given, to its last decimal (a foreign price at the receipt's rate has four); the
+    // batch's cost is worked out from the line's value, exactly (owner's decision of 6 Dec 2026).
     BigDecimal unitCost = command.unitCost();
     MovementType type = command.type() == null ? MovementType.RECEIPT : command.type();
     if (type != MovementType.RECEIPT && type != MovementType.OPENING) {
@@ -831,25 +834,13 @@ class StockServiceImpl implements StockService, ProductSnapshots {
     }
     LocalDate batchExpiry = expiry;
     Optional<Batch> existing = batches.numbered(productUid, batchNumber);
-    Batch batch =
-        existing.orElseGet(
-            () -> batches.save(new Batch(productUid, batchNumber, batchExpiry, unitCost)));
-    if (product.expiryTracked() && !expiry.equals(batch.getExpiryDate())) {
-      throw Refusal.invalid(
-          "batch_expiry_mismatch",
-          "Batch " + batchNumber + " is recorded with expiry " + batch.getExpiryDate() + ".",
-          "expiryDate");
-    }
-    // More of a batch already held, at another cost: the batch takes the weighted average over
-    // every unit of it the pharmacy holds, those in transit included, so the stock is valued at
-    // what was paid for it, as the books record the receipt. A cost to more than cents (a foreign
-    // price at the receipt's rate) is kept to the cent and the difference posted (MON-9).
+    existing.ifPresent(batch -> requireExpiry(product, batch, batchNumber, batchExpiry));
     // FRD-11: opening stock never re-costs a batch already held. Its units come at the batch's
     // cost or not at all: a different cost is refused rather than silently averaged in (stock at
     // another cost is another batch, or a goods receipt).
     if (type == MovementType.OPENING
         && existing.isPresent()
-        && batch.getUnitCost().compareTo(Amounts.money(unitCost)) != 0) {
+        && existing.get().getUnitCost().compareTo(Amounts.money(unitCost)) != 0) {
       throw Refusal.invalid(
               "batch_cost_differs",
               "Batch "
@@ -857,53 +848,223 @@ class StockServiceImpl implements StockService, ProductSnapshots {
                   + " of "
                   + product.getName()
                   + " is held at "
-                  + batch.getUnitCost().toPlainString()
+                  + existing.get().getUnitCost().toPlainString()
                   + " a unit; opening stock of it comes at that cost.",
               "unitCost")
-          .with("batchUnitCost", batch.getUnitCost());
+          .with("batchUnitCost", existing.get().getUnitCost());
     }
-    BigDecimal previousCost = existing.isPresent() ? batch.getUnitCost() : null;
-    long held = existing.isPresent() ? held(batch) : 0;
-    BigDecimal rounding =
-        command.value() == null
-            ? batch.receive(held, quantity, unitCost)
-            : batch.receiveValue(held, quantity, Checks.notNegative(command.value(), "value"));
-    serials.forEach(serial -> units.save(new SerialUnit(batch, serial, branch)));
-    int before = (int) levels.quantityAt(branch, productUid);
-    levelFor(branch, batch).change(quantity);
-    Movement movement =
-        movements.save(
-            new Movement(
-                branch,
-                product.getName(),
-                batch,
-                type,
-                quantity,
-                before + quantity,
-                command.reference(),
-                null,
-                null,
-                serials));
-    // Opening stock reaches the books through the opening balances; a receipt posts on its own.
-    if (type == MovementType.RECEIPT
-        && (rounding.signum() != 0
-            || (previousCost != null && previousCost.compareTo(batch.getUnitCost()) != 0))) {
-      events.publish(
-          "stock.cost_averaged",
-          meta ->
-              new BatchCostAveraged(
-                  meta,
-                  productUid,
+    // What the units are worth together, in base: a receipt's line converted once (STD-17), or
+    // the units at their cost. Opening stock comes in at its cost in the currency's minor units.
+    BigDecimal value =
+        type == MovementType.OPENING
+            ? Amounts.money(unitCost).multiply(BigDecimal.valueOf(quantity))
+            : command.value() != null
+                ? Checks.notNegative(command.value(), "value")
+                : Amounts.money(unitCost.multiply(BigDecimal.valueOf(quantity)));
+    List<Placed> placed =
+        place(product, batchNumber, expiry, existing, quantity, value, command.reference());
+    int balance = (int) levels.quantityAt(branch, productUid);
+    Movement first = null;
+    int served = 0;
+    for (Placed into : placed) {
+      Batch batch = into.batch();
+      batch.costAt(into.cost());
+      // A SERIAL product's units go to the batches in the order named.
+      List<String> theirs =
+          serials.isEmpty() ? List.of() : serials.subList(served, served + into.units());
+      served += into.units();
+      theirs.forEach(serial -> units.save(new SerialUnit(batch, serial, branch)));
+      levelFor(branch, batch).change(into.units());
+      balance += into.units();
+      Movement movement =
+          movements.save(
+              new Movement(
+                  branch,
                   product.getName(),
-                  batch.getUid(),
-                  batch.getBatchNumber(),
-                  previousCost == null ? batch.getUnitCost() : previousCost,
-                  unitCost,
-                  batch.getUnitCost(),
-                  movement.getUid(),
-                  rounding));
+                  batch,
+                  type,
+                  into.units(),
+                  balance,
+                  command.reference(),
+                  null,
+                  null,
+                  theirs));
+      first = first == null ? movement : first;
+      if (type == MovementType.OPENING) {
+        // FRD-11, owner's decision of 6 Dec 2026: opening stock is booked as it comes in (Dr 1200
+        // inventory / Cr 3050 opening balance equity), at the batch's cost.
+        BigDecimal worth = Amounts.money(into.cost().multiply(BigDecimal.valueOf(into.units())));
+        if (worth.signum() != 0) {
+          events.publish(
+              "stock.opening_recorded",
+              meta ->
+                  new OpeningStockRecorded(
+                      meta,
+                      productUid,
+                      product.getName(),
+                      batch.getUid(),
+                      batch.getBatchNumber(),
+                      into.units(),
+                      into.cost(),
+                      worth,
+                      movement.getUid()));
+        }
+      } else if (into.previousCost() != null && into.previousCost().compareTo(into.cost()) != 0) {
+        // A batch held at another cost was re-costed, exactly (no rounding is ever posted): kept
+        // on the trail.
+        events.publish(
+            "stock.cost_averaged",
+            meta ->
+                new BatchCostAveraged(
+                    meta,
+                    productUid,
+                    product.getName(),
+                    batch.getUid(),
+                    batch.getBatchNumber(),
+                    into.previousCost(),
+                    unitCost,
+                    batch.getUnitCost(),
+                    movement.getUid(),
+                    BigDecimal.ZERO));
+      }
     }
-    return movement;
+    return first;
+  }
+
+  /** Units coming into one batch at one cost (re-costing it from previousCost when held). */
+  private record Placed(Batch batch, int units, BigDecimal cost, BigDecimal previousCost) {}
+
+  /**
+   * Where stock coming in goes, and at what cost, so that the stock at cost rises by exactly {@code
+   * value}: the owner's decision of 6 Dec 2026, as a break bulk does (QA-STOCK-3).
+   *
+   * <ul>
+   *   <li>Into a batch already held: it takes the weighted average when that comes to a whole cost
+   *       (the same cost always does). Otherwise a batch number the user gave is refused, 422
+   *       receipt_cost_not_exact; units of a product without batches of its own (the implicit
+   *       batch) become a batch named after the receipt.
+   *   <li>Into a new batch (or one holding nothing): the value shared over the units. When it does
+   *       not divide evenly (a foreign line converted to base), the few units the cents leave over
+   *       go to a second batch, {@code <batch>-R}, one minor unit apart.
+   * </ul>
+   */
+  private List<Placed> place(
+      ProductRecord product,
+      String batchNumber,
+      LocalDate expiry,
+      Optional<Batch> existing,
+      int quantity,
+      BigDecimal value,
+      String reference) {
+    UUID productUid = product.getProductUid();
+    int scale = CostShare.scaleFor(value, Amounts.scale());
+    long held = existing.map(this::held).orElse(0L);
+    String number = batchNumber;
+    Optional<Batch> into = existing;
+    if (into.isPresent() && held > 0) {
+      scale = Math.max(scale, CostShare.scaleFor(into.get().getUnitCost(), Amounts.scale()));
+      Optional<BigDecimal> averaged = into.get().averagedWith(held, quantity, value, scale);
+      if (averaged.isPresent()) {
+        return List.of(new Placed(into.get(), quantity, averaged.get(), into.get().getUnitCost()));
+      }
+      if (!IMPLICIT_BATCH.equals(batchNumber)) {
+        throw receiptNotExact(product, into.get(), held, quantity, value);
+      }
+      number = ownBatch(reference);
+      into = batches.numbered(productUid, number);
+      into.ifPresent(batch -> requireExpiry(product, batch, batch.getBatchNumber(), expiry));
+      held = into.map(this::held).orElse(0L);
+      if (held > 0) {
+        Optional<BigDecimal> averaged2 = into.get().averagedWith(held, quantity, value, scale);
+        if (averaged2.isEmpty()) {
+          throw receiptNotExact(product, into.get(), held, quantity, value);
+        }
+        return List.of(new Placed(into.get(), quantity, averaged2.get(), into.get().getUnitCost()));
+      }
+    }
+    CostShare share = CostShare.of(value, quantity, scale);
+    List<Placed> placed = new ArrayList<>();
+    placed.add(
+        new Placed(
+            fresh(productUid, number, expiry, into, share.majorCost()),
+            share.majorUnits(),
+            share.majorCost(),
+            null));
+    if (!share.exact()) {
+      String remainder = (IMPLICIT_BATCH.equals(number) ? ownBatch(reference) : number) + "-R";
+      Optional<Batch> other = batches.numbered(productUid, remainder);
+      other.ifPresent(batch -> requireExpiry(product, batch, remainder, expiry));
+      long otherHeld = other.map(this::held).orElse(0L);
+      BigDecimal minorValue = share.minorCost().multiply(BigDecimal.valueOf(share.minorUnits()));
+      if (otherHeld > 0) {
+        Optional<BigDecimal> averaged =
+            other.get().averagedWith(otherHeld, share.minorUnits(), minorValue, scale);
+        if (averaged.isEmpty()) {
+          throw receiptNotExact(product, other.get(), otherHeld, share.minorUnits(), minorValue);
+        }
+        placed.add(
+            new Placed(other.get(), share.minorUnits(), averaged.get(), other.get().getUnitCost()));
+      } else {
+        placed.add(
+            new Placed(
+                fresh(productUid, remainder, expiry, other, share.minorCost()),
+                share.minorUnits(),
+                share.minorCost(),
+                null));
+      }
+    }
+    return placed;
+  }
+
+  /** The batch numbered so, holding nothing now (it takes the new cost), or a new one. */
+  private Batch fresh(
+      UUID productUid, String number, LocalDate expiry, Optional<Batch> existing, BigDecimal cost) {
+    return existing.orElseGet(() -> batches.save(new Batch(productUid, number, expiry, cost)));
+  }
+
+  /** A batch of its own for units the implicit batch cannot average in: the receipt's number. */
+  private static String ownBatch(String reference) {
+    String name = reference == null || reference.isBlank() ? "RECEIPT" : reference.strip();
+    return name.length() <= 60 ? name : name.substring(0, 60);
+  }
+
+  private static void requireExpiry(
+      ProductRecord product, Batch batch, String batchNumber, LocalDate expiry) {
+    if (product.expiryTracked() && !expiry.equals(batch.getExpiryDate())) {
+      throw Refusal.invalid(
+          "batch_expiry_mismatch",
+          "Batch " + batchNumber + " is recorded with expiry " + batch.getExpiryDate() + ".",
+          "expiryDate");
+    }
+  }
+
+  /**
+   * The owner's decision of 6 Dec 2026: stock received into a batch already held, whose weighted
+   * average would fall between two minor units, is refused rather than rounded (no gain or loss is
+   * ever posted from a receipt).
+   */
+  private static Refusal receiptNotExact(
+      ProductRecord product, Batch batch, long held, int quantity, BigDecimal value) {
+    return Refusal.invalid(
+            "receipt_cost_not_exact",
+            "Batch "
+                + batch.getBatchNumber()
+                + " of "
+                + product.getName()
+                + " holds "
+                + held
+                + " at "
+                + batch.getUnitCost().toPlainString()
+                + "; these "
+                + quantity
+                + " cost "
+                + value.toPlainString()
+                + " together, and the two do not average to a whole cost. Receive them under"
+                + " another batch number.",
+            "batchNumber")
+        .with("batch", batch.getBatchNumber())
+        .with("product", product.getName())
+        .with("batchUnitCost", batch.getUnitCost());
   }
 
   /**

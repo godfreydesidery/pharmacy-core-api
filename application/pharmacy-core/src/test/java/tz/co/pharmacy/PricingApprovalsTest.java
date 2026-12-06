@@ -41,6 +41,7 @@ class PricingApprovalsTest extends IntegrationTest {
   private Api cashier;
   private String tenantUid;
   private String adminEmail;
+  private String managerLogin;
   private String kariakoo;
   private String arusha;
   private String insulin;
@@ -72,7 +73,10 @@ class PricingApprovalsTest extends IntegrationTest {
             .post("/api/v1/branches", "{\"code\":\"ARU\",\"name\":\"Arusha\"}")
             .expect(201)
             .string("$.data.uid");
-    manager = staff("Juma Manager", "BRANCH_MANAGER", null).in(tenantUid, kariakoo);
+    managerLogin =
+        Staff.login(admin, anonymous, "Juma Manager", "BRANCH_MANAGER", STAFF_PASSWORD, null)
+            .signIn();
+    manager = anonymous.as(anonymous.signIn(managerLogin, STAFF_PASSWORD)).in(tenantUid, kariakoo);
     cashier = staff("Till", "CASHIER", null).in(tenantUid, kariakoo);
     insulin = product("Insulin pen", 60_000, 30_000);
     admin
@@ -98,7 +102,7 @@ class PricingApprovalsTest extends IntegrationTest {
   @Test
   @DisplayName(
       "QA-PRICE-1: a plan's price deeper than the maximum discount needs a manager"
-          + " (DEEP_PROMOTION); a shallow one does not; the till sells at the approved price")
+          + " (DEEP_PRICE); a shallow one does not; the till sells at the approved price")
   void deepPlanPrice() {
     String body =
         """
@@ -108,10 +112,12 @@ class PricingApprovalsTest extends IntegrationTest {
     Response refused =
         manager.post("/api/v1/price-lists", body.formatted(friend, LocalDate.now(), insulin, 1));
     assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
-    assertThat(refused.string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(refused.string("$.action")).isEqualTo("DEEP_PRICE");
     // 99.998% below Normal, rounded up to the cent.
     assertThat(money(refused, "$.amount")).isEqualTo(100.0);
-    assertThat(refused.string("$.reference")).isEqualTo("Rafiki");
+    // QA-PRICE-8: the reference names the plan, the medicine and the price, bound by a digest.
+    assertThat(refused.string("$.reference")).startsWith("Rafiki: Insulin pen (");
+    assertThat(refused.string("$.reference")).contains("): 1.00, 100.00% #");
     String plan =
         manager
             .post(
@@ -167,7 +173,7 @@ class PricingApprovalsTest extends IntegrationTest {
         manager.put(
             "/api/v1/pricing-plans/" + clinics + "/prices/" + insulin + "?minQuantity=10",
             "{\"price\":40000}");
-    assertThat(cell.expect(403).string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(cell.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
     Response bulk =
         manager.post(
             "/api/v1/pricing-plans/" + clinics + "/bulk",
@@ -272,7 +278,7 @@ class PricingApprovalsTest extends IntegrationTest {
     // covered by an approval of 100.
     String reference = check.string("$.data.approvals[0].reference");
     assertThat(reference).startsWith("Clinics: Insulin pen (" + sku + "): 100.00, 99.84% #");
-    String token = approveFor(manager, "DEEP_PROMOTION", 100, reference);
+    String token = approveFor(manager, "DEEP_PRICE", 100, reference);
     Response saved = manager.upload(base, "prices.csv", deep, "X-Approval", token).expect(200);
     assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
 
@@ -303,7 +309,7 @@ class PricingApprovalsTest extends IntegrationTest {
     String base = "/api/v1/price-lists/" + plan + "/import";
     byte[] deep = ("Code,Min quantity,Price\n" + sku + ",1,100\n").getBytes(StandardCharsets.UTF_8);
 
-    // The check and the import say which approval: DEEP_PROMOTION, 99.84% below Normal (60,000 to
+    // The check and the import say which approval: DEEP_PRICE, 99.84% below Normal (60,000 to
     // 100, rounded up), the plan's name with the file's deep price and a digest of the file's deep
     // prices (QA-IMP-2), the branch the import is sent in; nobody else can approve for the owner
     // here, but a manager is not the owner, so no self-approval.
@@ -316,9 +322,9 @@ class PricingApprovalsTest extends IntegrationTest {
       assertThat(report.read("$.data.saved", Boolean.class)).isFalse();
       assertThat(report.json().<List<String>>read("$.data.problems[*].reason"))
           .containsExactly("approval_required");
-      assertThat(report.string("$.data.problems[0].approval.action")).isEqualTo("DEEP_PROMOTION");
+      assertThat(report.string("$.data.problems[0].approval.action")).isEqualTo("DEEP_PRICE");
       assertThat(report.json().<List<Object>>read("$.data.approvals")).hasSize(1);
-      assertThat(report.string("$.data.approvals[0].action")).isEqualTo("DEEP_PROMOTION");
+      assertThat(report.string("$.data.approvals[0].action")).isEqualTo("DEEP_PRICE");
       assertThat(money(report, "$.data.approvals[0].amount")).isEqualTo(99.84);
       assertThat(report.string("$.data.approvals[0].reference")).startsWith(named);
       assertThat(report.json().<List<String>>read("$.data.approvals[0].items"))
@@ -330,11 +336,11 @@ class PricingApprovalsTest extends IntegrationTest {
     }
 
     // Approvals that do not match the import are refused, and nothing is saved.
-    String otherReference = approveFor(manager, "DEEP_PROMOTION", 100, "Wholesale");
+    String otherReference = approveFor(manager, "DEEP_PRICE", 100, "Wholesale");
     // The plan's name alone, as a single save of the plan is named, does not cover a file.
-    String planOnly = approveFor(manager, "DEEP_PROMOTION", 100, "Clinics");
-    String smaller = approveFor(manager, "DEEP_PROMOTION", 50, reference);
-    String otherBranch = approveFor(manager.in(tenantUid, null), "DEEP_PROMOTION", 100, reference);
+    String planOnly = approveFor(manager, "DEEP_PRICE", 100, "Clinics");
+    String smaller = approveFor(manager, "DEEP_PRICE", 50, reference);
+    String otherBranch = approveFor(manager.in(tenantUid, null), "DEEP_PRICE", 100, reference);
     for (String wrong : List.of(otherReference, planOnly, smaller, otherBranch)) {
       Response refused = manager.upload(base, "prices.csv", deep, "X-Approval", wrong).expect(200);
       assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
@@ -379,9 +385,10 @@ class PricingApprovalsTest extends IntegrationTest {
     String price = "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":%d}";
     Response refused = manager.put("/api/v1/branch-prices", price.formatted(insulin, kariakoo, 1));
     assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
-    assertThat(refused.string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(refused.string("$.action")).isEqualTo("DEEP_PRICE");
     assertThat(money(refused, "$.amount")).isEqualTo(100.0);
-    assertThat(refused.string("$.reference")).isEqualTo("Insulin pen");
+    assertThat(refused.string("$.reference")).startsWith("Branch price at Kariakoo: Insulin pen (");
+    assertThat(refused.string("$.reference")).endsWith("): 1.00, 100.00%");
     assertThat(quote(cashier).read("$.data[0].source", String.class)).isEqualTo("RETAIL");
     manager
         .put(
@@ -467,10 +474,13 @@ class PricingApprovalsTest extends IntegrationTest {
             .read("$.data[?(@.uid == '" + theirs + "')].active");
     assertThat(active).containsExactly(true);
 
-    // Unchanged (owner decision pending): a promotion for every branch is catalogue.manage alone.
-    arushaManager
-        .post("/api/v1/promotions", body.formatted("Everywhere", 5, insulin, "null", today()))
-        .expect(201);
+    // The owner's decision of 6 Dec 2026 (#123): a promotion for every branch needs someone who
+    // works at every branch.
+    Response everywhere =
+        arushaManager.post(
+            "/api/v1/promotions", body.formatted("Everywhere", 5, insulin, "null", today()));
+    assertThat(everywhere.expect(403).string("$.reason")).isEqualTo("all_branches_required");
+    assertThat(everywhere.string("$.field")).isEqualTo("branchUid");
 
     // Unchanged: a promotion deeper than the maximum needs a manager, in their own branch too.
     Response deep =
@@ -498,8 +508,8 @@ class PricingApprovalsTest extends IntegrationTest {
   void normalRaisedAboveDeepPrices() {
     Api tenantWide = manager.in(tenantUid, null);
     String sku = admin.get("/api/v1/products/" + insulin).expect(200).string("$.data.sku");
-    // 1. Lowering the Normal price alone needs no approval.
-    editNormal(tenantWide, 1, null).expect(200);
+    // 1. Lowering the Normal price by more than the maximum needs an approval now (#137).
+    lowerToOne(tenantWide);
     // 2. Neither price is below Normal now, so neither asks.
     manager
         .post(
@@ -520,7 +530,7 @@ class PricingApprovalsTest extends IntegrationTest {
     String reference = "Insulin pen (" + sku + "): Normal Sale 60000.00";
     Response refused = editNormal(tenantWide, 60_000, null);
     assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
-    assertThat(refused.string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(refused.string("$.action")).isEqualTo("DEEP_PRICE");
     assertThat(money(refused, "$.amount")).isEqualTo(100.0);
     assertThat(refused.string("$.reference")).isEqualTo(reference);
     // The pricing grid's Normal cell asks the same.
@@ -539,7 +549,7 @@ class PricingApprovalsTest extends IntegrationTest {
     // An approval for another Normal price does not cover this one.
     String other =
         approveFor(
-            tenantWide, "DEEP_PROMOTION", 100, "Insulin pen (" + sku + "): Normal Sale 50000.00");
+            tenantWide, "DEEP_PRICE", 100, "Insulin pen (" + sku + "): Normal Sale 50000.00");
     assertThat(editNormal(tenantWide, 60_000, other).expect(403).string("$.reason"))
         .isEqualTo("approval_invalid");
 
@@ -619,10 +629,12 @@ class PricingApprovalsTest extends IntegrationTest {
     // +50%: the insulin's quantity price is 40% below 90,000, the syringe's 36.67% below 1,500.
     Response refused = manager.post("/api/v1/pricing-plans/normal/bulk", body);
     assertThat(refused.expect(403).string("$.reason")).isEqualTo("approval_required");
-    assertThat(refused.string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(refused.string("$.action")).isEqualTo("DEEP_PRICE");
     assertThat(money(refused, "$.amount")).isEqualTo(40.0);
+    // Bound to the update by a digest, and listing what it covers (QA-PRICE-8).
     assertThat(refused.string("$.reference"))
-        .isEqualTo("Insulin pen (" + insulinSku + "): Normal Sale 90000.00 and 1 more");
+        .startsWith("Insulin pen (" + insulinSku + "): Normal Sale 90000.00 and 1 more #");
+    assertThat(refused.read("$.itemCount", Integer.class)).isEqualTo(2);
     assertThat(
             admin
                 .get("/api/v1/products/" + insulin)
@@ -647,7 +659,7 @@ class PricingApprovalsTest extends IntegrationTest {
   void importNormalRaise() {
     Api tenantWide = manager.in(tenantUid, null);
     String sku = admin.get("/api/v1/products/" + insulin).expect(200).string("$.data.sku");
-    editNormal(tenantWide, 1, null).expect(200);
+    lowerToOne(tenantWide);
     manager
         .post(
             "/api/v1/price-lists",
@@ -668,7 +680,7 @@ class PricingApprovalsTest extends IntegrationTest {
     Response refused = tenantWide.upload("/api/v1/products/import", "products.csv", file);
     assertThat(refused.expect(200).read("$.data.saved", Boolean.class)).isFalse();
     assertThat(refused.string("$.data.problems[0].reason")).isEqualTo("approval_required");
-    assertThat(refused.string("$.data.problems[0].approval.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(refused.string("$.data.problems[0].approval.action")).isEqualTo("DEEP_PRICE");
     assertThat(money(refused, "$.data.problems[0].approval.amount")).isEqualTo(100.0);
     // The deepest medicine's reference, bound to the file's changes by a digest (QA-IMP-2).
     String bound = refused.string("$.data.problems[0].approval.reference");
@@ -684,7 +696,7 @@ class PricingApprovalsTest extends IntegrationTest {
             "products.csv",
             file,
             "X-Approval",
-            approveFor(tenantWide, "DEEP_PROMOTION", 100, reference));
+            approveFor(tenantWide, "DEEP_PRICE", 100, reference));
     assertThat(unbound.expect(200).read("$.data.saved", Boolean.class)).isFalse();
     assertThat(unbound.string("$.data.problems[0].reason")).isEqualTo("approval_invalid");
     assertThat(
@@ -694,7 +706,7 @@ class PricingApprovalsTest extends IntegrationTest {
                 .read("$.data.sellingPrice", Double.class))
         .isEqualTo(1.0);
 
-    String token = approveFor(tenantWide, "DEEP_PROMOTION", 100, bound);
+    String token = approveFor(tenantWide, "DEEP_PRICE", 100, bound);
     Response saved =
         tenantWide.upload("/api/v1/products/import", "products.csv", file, "X-Approval", token);
     assertThat(saved.expect(200).read("$.data.saved", Boolean.class)).isTrue();
@@ -722,8 +734,8 @@ class PricingApprovalsTest extends IntegrationTest {
     ExecutorService pool = Executors.newFixedThreadPool(2);
     try {
       for (int round = 0; round < rounds; round++) {
-        // Normal 1 (lowering needs no approval) and no branch price: each save alone passes.
-        editNormal(tenantWide, 1, null).expect(200);
+        // Normal 1 (approved, #137) and no branch price: each save alone passes.
+        lowerToOne(tenantWide);
         manager
             .put("/api/v1/branch-prices", branchPrice.formatted(insulin, kariakoo, "null"))
             .expect(200);
@@ -760,7 +772,7 @@ class PricingApprovalsTest extends IntegrationTest {
         for (Response refused : List.of(r, b)) {
           if (refused.status() == 403) {
             assertThat(refused.string("$.reason")).as(outcome).isEqualTo("approval_required");
-            assertThat(refused.string("$.action")).as(outcome).isEqualTo("DEEP_PROMOTION");
+            assertThat(refused.string("$.action")).as(outcome).isEqualTo("DEEP_PRICE");
           }
         }
         raisesSaved += r.status() == 200 ? 1 : 0;
@@ -790,7 +802,18 @@ class PricingApprovalsTest extends IntegrationTest {
         admin.post("/api/v1/categories", "{\"name\":\"Singles\"}").expect(201).string("$.data.uid");
     String tablet = productIn(singles, "Paracetamol single", 20, 10);
     String syrup = productIn(singles, "Cough syrup", 120, 60);
-    String sample = productIn(singles, "Free sample", 0, 0);
+    // A medicine at 0 needs a manager (6 Dec 2026): the owner asks the branch manager.
+    Response free = admin.post("/api/v1/products", productBody(singles, "Free sample", 0, 0));
+    assertThat(free.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
+    String sample =
+        admin
+            .post(
+                "/api/v1/products",
+                productBody(singles, "Free sample", 0, 0),
+                "X-Approval",
+                approveAs(admin, free, managerLogin))
+            .expect(201)
+            .string("$.data.uid");
 
     // The issue's request: +10%, no roundTo (50, NEAREST).
     String rise = "{\"percent\":10,\"categoryUid\":\"%s\"}".formatted(singles);
@@ -854,7 +877,7 @@ class PricingApprovalsTest extends IntegrationTest {
     String body =
         "{\"name\":\"Staff\",\"customerType\":\"WHOLESALE\",\"adjustmentPercent\":-99.99}";
     Response refused = manager.post("/api/v1/price-lists", body);
-    assertThat(refused.expect(403).string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(refused.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
     String plan =
         manager
             .post("/api/v1/price-lists", body, "X-Approval", approveFor(manager, refused))
@@ -871,7 +894,7 @@ class PricingApprovalsTest extends IntegrationTest {
     assertThat(lineValue(preview, "Paracetamol single", "newPrice")).isEqualTo(2.0);
     assertThat(lineField(preview, "Paracetamol single", "note")).isEqualTo("NOT_ROUNDED_ZERO");
     Response deep = manager.post("/api/v1/pricing-plans/" + plan + "/bulk", cut);
-    assertThat(deep.expect(403).string("$.action")).isEqualTo("DEEP_PROMOTION");
+    assertThat(deep.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
     manager
         .post(
             "/api/v1/pricing-plans/" + plan + "/bulk", cut, "X-Approval", approveFor(manager, deep))
@@ -885,15 +908,46 @@ class PricingApprovalsTest extends IntegrationTest {
 
   private String productIn(String category, String name, int price, int cost) {
     return admin
-        .post(
-            "/api/v1/products",
-            """
-            {"name":"%s","genericName":"%s","dosageForm":"TABLET","schedule":"OTC",
-             "categoryUid":"%s","sellingPrice":%d,"costPrice":%d,"taxRatePercent":0}
-            """
-                .formatted(name, name, category, price, cost))
+        .post("/api/v1/products", productBody(category, name, price, cost))
         .expect(201)
         .string("$.data.uid");
+  }
+
+  private static String productBody(String category, String name, int price, int cost) {
+    return """
+        {"name":"%s","genericName":"%s","dosageForm":"TABLET","schedule":"OTC",
+         "categoryUid":"%s","sellingPrice":%d,"costPrice":%d,"taxRatePercent":0}
+        """
+        .formatted(name, name, category, price, cost);
+  }
+
+  /** The insulin's Normal price lowered to 1, approved by the owner when it is a deep cut. */
+  private void lowerToOne(Api at) {
+    if (normalOf(insulin) == 1.0) {
+      return;
+    }
+    Response refused = editNormal(at, 1, null);
+    assertThat(refused.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
+    editNormal(at, 1, approveFor(at, refused)).expect(200);
+  }
+
+  /**
+   * The manager {@code login} approves, on the screen of {@code at}, what {@code refused} asked.
+   */
+  private String approveAs(Api at, Response refused, String login) {
+    return at.post(
+            "/api/v1/approvals",
+            "{\"action\":\"%s\",\"amount\":%s,\"reference\":%s,\"login\":\"%s\",\"password\":\"%s\"}"
+                .formatted(
+                    refused.string("$.action"),
+                    money(refused, "$.amount"),
+                    refused.optional("$.reference") == null
+                        ? "null"
+                        : "\"" + refused.string("$.reference") + "\"",
+                    login,
+                    STAFF_PASSWORD))
+        .expect(201)
+        .string("$.data.token");
   }
 
   private double normalOf(String product) {

@@ -319,6 +319,14 @@ class QaRegressionTest extends IntegrationTest {
         .isEqualTo("reauthentication_required");
     assertThat(admin.post("/api/v1/data-export", "{}").expect(403).string("$.reason"))
         .isEqualTo("reauthentication_required");
+    // QA-AUTH-8 (#102): nor the M-Pesa or mobile-money account customers pay into.
+    String collection =
+        "{\"methodCode\":\"MPESA\",\"label\":\"M-Pesa\","
+            + "\"accountReference\":\"QA-ATTACKER-TILL-999999\",\"enabled\":true}";
+    assertThat(admin.put("/api/v1/payment-methods", collection).expect(403).string("$.reason"))
+        .isEqualTo("reauthentication_required");
+    assertThat(admin.get("/api/v1/payment-methods").expect(200).body())
+        .doesNotContain("QA-ATTACKER-TILL-999999");
     // Reading is not a change.
     admin.get("/api/v1/settings").expect(200);
     anonymous
@@ -326,6 +334,12 @@ class QaRegressionTest extends IntegrationTest {
         .post("/api/v1/auth/confirm-identity", "{\"password\":\"" + ADMIN_PASSWORD + "\"}")
         .expect(200);
     admin.put("/api/v1/settings", "{\"receiptFooter\":\"Asante\"}").expect(200);
+    assertThat(
+            admin
+                .put("/api/v1/payment-methods", collection)
+                .expect(200)
+                .string("$.data.accountReference"))
+        .isEqualTo("QA-ATTACKER-TILL-999999");
   }
 
   // ------------------------------------------------------------------ sales and money
@@ -463,15 +477,32 @@ class QaRegressionTest extends IntegrationTest {
   // ------------------------------------------------------------------ API, files, headers
 
   @Test
-  @DisplayName("QA-API-1 and QA-OPS-5: 405 names the allowed methods; responses carry HSTS")
+  @DisplayName(
+      "QA-API-1 and QA-OPS-5 (#85): 405 names the allowed methods; HTTPS answers carry HSTS, a"
+          + " trusted proxy's X-Forwarded-Proto saying so")
   void allowHeaderAndHsts() {
     Response wrongMethod = admin.delete("/api/v1/settings");
     assertThat(wrongMethod.status()).isEqualTo(405);
     assertThat(wrongMethod.header("Allow")).contains("GET").contains("PUT");
-    assertThat(admin.get("/api/v1/settings").header("Strict-Transport-Security"))
-        .contains("max-age=31536000");
-    assertThat(anonymous.get("/api/v1/auth/me").header("Strict-Transport-Security"))
-        .contains("max-age=31536000");
+    // The test's connection is from loopback, a trusted proxy by default (Railway's "private").
+    assertThat(
+            admin
+                .get("/api/v1/settings", "X-Forwarded-Proto", "https")
+                .header("Strict-Transport-Security"))
+        .isEqualTo("max-age=31536000; includeSubDomains");
+    assertThat(
+            anonymous
+                .get("/api/v1/auth/me", "X-Forwarded-Proto", "https")
+                .header("Strict-Transport-Security"))
+        .contains("max-age=31536000")
+        .contains("includeSubDomains");
+    // Plain HTTP: none (a browser would ignore it there anyway, RFC 6797 §8.1).
+    assertThat(admin.get("/api/v1/settings").header("Strict-Transport-Security")).isNull();
+    assertThat(
+            admin
+                .get("/api/v1/settings", "X-Forwarded-Proto", "http")
+                .header("Strict-Transport-Security"))
+        .isNull();
   }
 
   @Test

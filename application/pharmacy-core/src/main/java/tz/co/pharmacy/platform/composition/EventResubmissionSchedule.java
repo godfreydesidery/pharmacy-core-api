@@ -16,6 +16,14 @@ import tz.co.pharmacy.platform.persistence.SingleRunner;
  * document (the journal posts each source once), so a second delivery adds nothing. Only one
  * instance runs it at a time ({@link SingleRunner}, a PostgreSQL advisory lock), which also records
  * each run and its failure.
+ *
+ * <p>Each run claims what it hands over (status RESUBMITTED), and Modulith never claims a
+ * RESUBMITTED publication again. One lost after its claim (the instance killed mid-delivery, the
+ * reactions' queue full: {@code ASYNC_REJECTED}) would wait for good (QA-EVT-1). Spring Modulith's
+ * staleness monitor ({@code spring.modulith.events.staleness.*} in application.yml, from {@code
+ * pharmacy.events.claim-stale-after}, 15 minutes, checked every minute on every instance) turns a
+ * RESUBMITTED or PROCESSING publication that old into FAILED; the lookup here takes every
+ * incomplete publication, FAILED ones included, so the next run delivers it again.
  */
 @Component
 class EventResubmissionSchedule {

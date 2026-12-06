@@ -110,6 +110,19 @@ class StockControls {
   }
 
   /**
+   * As {@link #approveWriteOff}, for a change that may add stock: a controlled medicine's increase
+   * needs CONTROLLED_ADJUSTMENT (owner's decision of 6 Dec 2026), its decrease
+   * CONTROLLED_WRITE_OFF, other stock either way STOCK_WRITE_OFF above the limit.
+   */
+  Optional<Approver> approveChange(
+      boolean controlled, boolean increase, BigDecimal value, String reference) {
+    if (controlled && increase) {
+      return approve(ApprovalActions.CONTROLLED_ADJUSTMENT, value, reference);
+    }
+    return approveWriteOff(controlled, value, reference);
+  }
+
+  /**
    * QA-STOCK-2: what {@code units} of {@code batch} added or taken off are worth for deciding their
    * approval: {@code units} × {@link #approvalUnitValue}. Only the approval is judged on it; the
    * books still post the change at the batch's own cost.
@@ -129,7 +142,11 @@ class StockControls {
    *   <li>its Normal selling price.
    * </ol>
    *
-   * A product with no cost and no Normal price is worth 0 here (nothing to judge it on).
+   * #137: the Normal price is the higher of today's and the highest of the last {@link
+   * #NORMAL_WINDOW}, so a requester who lowers it on the spot (no approval for a small cut) does
+   * not lower the value with it.
+   *
+   * <p>A product with no cost and no Normal price is worth 0 here (nothing to judge it on).
    */
   BigDecimal approvalUnitValue(Batch batch) {
     return approvalUnitValue(batch.getProductUid(), batch.getUnitCost());
@@ -167,7 +184,14 @@ class StockControls {
     return cost != null && cost.signum() > 0 && cost.compareTo(floor) >= 0;
   }
 
-  /** The product's Normal selling price now, from the catalogue (else inventory's snapshot). */
+  /** #137: how far back the highest Normal price counts. */
+  static final java.time.Duration NORMAL_WINDOW = java.time.Duration.ofDays(30);
+
+  /**
+   * The product's Normal selling price for an approval's value: the higher of its price now, from
+   * the catalogue (else inventory's snapshot), and the highest it had in the last {@link
+   * #NORMAL_WINDOW} (the catalogue's price history; #137).
+   */
   private BigDecimal normalPrice(java.util.UUID product) {
     BigDecimal price =
         catalogue
@@ -179,6 +203,10 @@ class StockControls {
                         .findByProductUid(product)
                         .map(ProductRecord::getSellingPrice)
                         .orElse(null));
+    BigDecimal highest = catalogue.highestNormalPrice(product, NORMAL_WINDOW);
+    if (highest != null && (price == null || highest.compareTo(price) > 0)) {
+      price = highest;
+    }
     return price == null || price.signum() < 0 ? BigDecimal.ZERO : price;
   }
 

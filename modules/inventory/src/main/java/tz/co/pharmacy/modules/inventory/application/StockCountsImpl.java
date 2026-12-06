@@ -159,7 +159,8 @@ class StockCountsImpl implements StockCounts {
     Map<StockCountLine, Batch> batchOf = new java.util.HashMap<>();
     BigDecimal loss = BigDecimal.ZERO;
     BigDecimal gain = BigDecimal.ZERO;
-    boolean controlled = false;
+    boolean controlledLoss = false;
+    boolean controlledGain = false;
     for (StockCountLine line : counted) {
       products.lockSnapshot(line.getProductUid());
       Batch batch =
@@ -175,15 +176,26 @@ class StockCountsImpl implements StockCounts {
       } else if (difference > 0) {
         gain = gain.add(controls.approvalValue(batch, difference));
       }
-      controlled |= difference != 0 && controls.controlled(line.getProductUid());
+      if (difference != 0 && controls.controlled(line.getProductUid())) {
+        controlledLoss |= difference < 0;
+        controlledGain |= difference > 0;
+      }
     }
     // FRD-12 and QA-STOCK-1: the count is approved once for the whole document, its losses and its
     // gains at cost (a batch whose cost cannot value them at the product's reference cost,
     // QA-STOCK-2), each judged against the limit on its own (a gain never nets a loss away): a
     // controlled medicine counted different either way always. Stock found inflates the register
     // and the books as much as stock lost.
+    // A controlled medicine found (counted over) needs CONTROLLED_ADJUSTMENT, one counted short
+    // CONTROLLED_WRITE_OFF (owner's decision of 6 Dec 2026): a count with both needs both.
     if (loss.signum() > 0 || gain.signum() > 0) {
-      controls.approveWriteOff(controlled, loss.max(gain), countReference(count, loss, gain));
+      String reference = countReference(count, loss, gain);
+      if (controlledGain) {
+        controls.approveChange(true, true, loss.max(gain), reference);
+      }
+      if (controlledLoss || !controlledGain) {
+        controls.approveWriteOff(controlledLoss, loss.max(gain), reference);
+      }
     }
     controls.covered(
         () -> {

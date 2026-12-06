@@ -69,6 +69,8 @@ class TillEventsImpl implements TillEvents {
       throw Refusal.invalid("invalid_lines", "lines must be between 0 and 1000.", "lines");
     }
     BigDecimal value = command.value() == null ? BigDecimal.ZERO : command.value();
+    // QA-FIN-6: 1.005 is refused, never rounded into a value nobody typed.
+    Amounts.requireMinorUnits(value, "value");
     if (value.signum() < 0) {
       throw Refusal.invalid("invalid_amount", "value cannot be negative.", "value");
     }

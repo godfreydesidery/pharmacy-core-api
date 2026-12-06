@@ -35,10 +35,10 @@ import tz.co.pharmacy.platform.kernel.TaxCategory;
  *
  * <p>A file that raises Normal prices so far that a medicine's plan or branch price ends up more
  * than the pharmacy's maximum discount below its new price needs a manager's approval once for the
- * whole file (DEEP_PROMOTION, QA-PRICE-3; amount the deepest percent, reference the deepest
- * medicine's "name (code): Normal Sale price", then "and N more", then a digest of every such
- * change): without {@code X-Approval} the report lists {@code approval_required} and nothing is
- * saved.
+ * whole file (DEEP_PRICE, QA-PRICE-3; so do Normal prices cut by more than the maximum in one save,
+ * and prices of 0, #137; amount the deepest percent, reference the deepest medicine's "name (code):
+ * Normal Sale price", then "and N more", then a digest of every such change): without {@code
+ * X-Approval} the report lists {@code approval_required} and nothing is saved.
  *
  * <p>A file that changes medicines' dispensing class needs SCHEDULE_CHANGE for exactly those
  * changes (QA-IMP-2): one approval for the changes to or from CONTROLLED (reference "N controlled:

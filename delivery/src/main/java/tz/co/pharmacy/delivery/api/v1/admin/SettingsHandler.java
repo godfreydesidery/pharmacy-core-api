@@ -77,6 +77,7 @@ public class SettingsHandler {
           "requireTwoFactor");
     }
     requireMultiCurrencyFor(body.acceptedCurrencies());
+    requireAllBranchesForPricing(body);
     ExecutionContext.tenantUid().ifPresent(policies::forget);
     return ApiResponse.ok(
         settings.change(
@@ -108,6 +109,32 @@ public class SettingsHandler {
                 body.vatYearEndMonth(),
                 body.vatRatioRoundUp())),
         "Settings changed");
+  }
+
+  /**
+   * #123, #131: the pricing settings (the maximum discount, whether prices include VAT, the
+   * standard VAT rate) apply at every branch: changing one needs a person who works at every branch
+   * (403 all_branches_required, field the setting). Sent back unchanged, as the web sends the
+   * settings it read, they ask nothing.
+   */
+  private void requireAllBranchesForPricing(SettingsRequest body) {
+    SettingsView now = settings.current();
+    if (changed(body.maxDiscountPercent(), now.maxDiscountPercent())) {
+      tz.co.pharmacy.platform.kernel.AllBranches.require(
+          "the maximum discount", "maxDiscountPercent");
+    }
+    if (body.pricesIncludeTax() != null && body.pricesIncludeTax() != now.pricesIncludeTax()) {
+      tz.co.pharmacy.platform.kernel.AllBranches.require(
+          "whether prices include VAT", "pricesIncludeTax");
+    }
+    if (changed(body.defaultTaxRatePercent(), now.defaultTaxRatePercent())) {
+      tz.co.pharmacy.platform.kernel.AllBranches.require(
+          "the standard VAT rate", "defaultTaxRatePercent");
+    }
+  }
+
+  private static boolean changed(BigDecimal sent, BigDecimal now) {
+    return sent != null && (now == null || sent.compareTo(now) != 0);
   }
 
   /**
