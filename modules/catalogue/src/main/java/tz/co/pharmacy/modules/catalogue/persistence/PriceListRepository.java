@@ -36,6 +36,16 @@ public interface PriceListRepository extends JpaRepository<PriceList, Long> {
   @Query("select l from PriceList l where l.payerUid = :payer")
   List<PriceList> plansOfPayer(@Param("payer") UUID payerUid);
 
+  /**
+   * The plans whose start is still to be checked and has come by {@code day} (the pharmacy's day),
+   * with their items.
+   */
+  @EntityGraph(attributePaths = "items")
+  @Query(
+      "select l from PriceList l where l.startCheckOn is not null and l.startCheckOn <= :day"
+          + " order by l.name")
+  List<PriceList> startsDue(@Param("day") java.time.LocalDate day);
+
   boolean existsByNameIgnoreCase(String name);
 
   boolean existsByNameIgnoreCaseAndUidNot(String name, UUID uid);

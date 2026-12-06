@@ -36,6 +36,10 @@ public interface PricingService {
    * needs a person who works at every branch (403 all_branches_required). Prices below the
    * medicine's cost are saved with a {@code below_cost} warning each.
    *
+   * <p>A plan saved to start later is judged on its start date ({@link PlanHolds}); a plan held
+   * then prices no sale, and a save of it that passes the deep-price check (all of its prices
+   * counted, with the approval they need) releases it.
+   *
    * <p>QA-PRICE-5: every save that changes a Normal Sale price or a price judged against it (this,
    * an import, {@link #setBranchPrice}, {@link #setPrice}, an applied {@link #bulk}, {@code
    * CatalogueService.changeProduct}) first holds its medicines until it commits, then checks; two
@@ -240,7 +244,11 @@ public interface PricingService {
       LocalDate validTo,
       long priced,
       /* The plan's version (null for Normal Sale), for If-Match when the plan is changed. */
-      Long version) {}
+      Long version,
+      /* When it was held on its start date (it prices no sale until released); null: not held. */
+      java.time.Instant heldAt,
+      /* Why it is held, as a manager reads it; null when not held. */
+      String heldReason) {}
 
   /** {@code price} null: not priced in the plan. */
   record PlanItemRow(
@@ -368,7 +376,11 @@ public interface PricingService {
       String payerName,
       int itemCount,
       /* The plan's version: the ETag of /price-lists/{uid} and what If-Match names. */
-      long version)
+      long version,
+      /* When it was held on its start date (it prices no sale until released); null: not held. */
+      java.time.Instant heldAt,
+      /* Why it is held, as a manager reads it; null when not held. */
+      String heldReason)
       implements tz.co.pharmacy.platform.kernel.Versioned {}
 
   record ItemView(UUID productUid, String productName, int minQuantity, BigDecimal price) {}

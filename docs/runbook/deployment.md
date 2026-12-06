@@ -59,6 +59,7 @@ needed.
 | stale event claims (Spring Modulith's staleness monitor) | every minute (`PHARMACY_EVENTS_STALE_CHECK_EVERY`) | every instance (an idempotent update; not recorded) |
 | `expiry-provision` | hourly at :10; measures a pharmacy on days 1–7 of its local month, for the month before (STD-3) | one instance; one run per pharmacy and month |
 | `vat-apportionment` | hourly at :20; same days, plus the year-end true-up (STD-2) | one instance; one run per pharmacy, month and kind |
+| `plan-start-check` | every 15 min at :02, :17, :32, :47; judges a pricing plan on its first local day and holds it when its prices need DEEP_PRICE approval (api#151) | one instance; a plan's start judged once |
 | `data-export` | each export built | the instance that claimed it |
 | stream heartbeats | every 25 s | every instance (its own streams; not recorded) |
 
