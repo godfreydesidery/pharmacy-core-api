@@ -99,6 +99,19 @@ public interface Ledger {
       java.time.LocalDate date,
       java.math.BigDecimal balance);
 
+  /**
+   * A lost voucher reissued (owner's decision of 6 Dec 2026): Dr 2300 (the lost voucher, {@code
+   * replacedCode}) / Cr 2300 (the new one), posted as the new voucher's VOUCHER entry, so 2300 is
+   * unchanged and the new voucher has its entry; idempotent per new voucher.
+   */
+  void postVoucherReissued(
+      java.util.UUID voucherUid,
+      String code,
+      String replacedCode,
+      java.util.UUID branchUid,
+      java.time.LocalDate date,
+      java.math.BigDecimal balance);
+
   /** A voucher sold: Dr the account paid into / Cr 2300; idempotent per voucher. */
   void postVoucherIssued(
       java.util.UUID voucherUid,

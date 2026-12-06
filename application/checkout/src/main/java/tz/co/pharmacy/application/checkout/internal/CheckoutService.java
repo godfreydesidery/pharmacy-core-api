@@ -618,7 +618,10 @@ class CheckoutService implements Checkout {
               null,
               List.of(),
               null,
-              null));
+              null,
+              // Left on account at the cashier's request: a deposit (owner's decision of 6 Dec
+              // 2026), with a manager's approval above the approval limit.
+              true));
     }
     if (quote != null && quote.covered().signum() > 0) {
       insurance.createClaim(

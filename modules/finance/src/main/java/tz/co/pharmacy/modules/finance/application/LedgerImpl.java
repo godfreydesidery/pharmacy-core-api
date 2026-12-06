@@ -274,6 +274,25 @@ class LedgerImpl implements Ledger {
 
   @Override
   @Transactional
+  public void postVoucherReissued(
+      java.util.UUID voucherUid,
+      String code,
+      String replacedCode,
+      java.util.UUID branchUid,
+      java.time.LocalDate date,
+      java.math.BigDecimal balance) {
+    writer.post(
+        VOUCHER,
+        voucherUid,
+        code,
+        "Voucher " + replacedCode + " reissued as " + code,
+        branchUid,
+        date,
+        Postings.voucherReissued(balance));
+  }
+
+  @Override
+  @Transactional
   public void postVoucherIssued(
       java.util.UUID voucherUid,
       String code,

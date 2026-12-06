@@ -522,11 +522,11 @@ class FiscalAndVatTest extends IntegrationTest {
   @DisplayName(
       "QA-FIN-7: two quick rate changes end at the last saved rate, whatever order they finish in")
   void lastSavedRateWins() {
-    admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":100}").expect(200);
+    admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":25}").expect(200);
     admin.put("/api/v1/settings", "{\"defaultTaxRatePercent\":18}").expect(200);
     eventually(() -> rateOf(lotion) == 18.0);
 
-    // The 100% change's work finishing last, as observed on 5 Dec 2026: delivered again now, it
+    // The 25% change's work finishing last, as observed on 5 Dec 2026: delivered again now, it
     // must apply the rate the settings hold (18%), not the one it carries.
     TaxReactions reactions =
         AopTestUtils.getUltimateTargetObject(context.getBean(TaxReactions.class));
@@ -540,7 +540,7 @@ class FiscalAndVatTest extends IntegrationTest {
                 java.time.Instant.now(),
                 "test",
                 "qa-fin-7"),
-            new java.math.BigDecimal("100")));
+            new java.math.BigDecimal("25")));
     assertThat(rateOf(lotion)).isEqualTo(18.0);
     assertThat(rateOf(paracetamol)).isEqualTo(0.0);
     Response sale =

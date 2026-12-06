@@ -13,7 +13,10 @@ import tz.co.pharmacy.modules.sales.persistence.SaleDebitNoteRepository;
 import tz.co.pharmacy.modules.sales.persistence.SaleRepository;
 import tz.co.pharmacy.modules.sales.ports.inbound.DebitNoteView;
 import tz.co.pharmacy.modules.sales.ports.inbound.SaleDebitNotes;
+import tz.co.pharmacy.modules.sales.ports.inbound.SaleStatus;
 import tz.co.pharmacy.modules.sales.ports.outbound.SalesSettings;
+import tz.co.pharmacy.platform.approval.ApprovalActions;
+import tz.co.pharmacy.platform.approval.Approvals;
 import tz.co.pharmacy.platform.bus.DomainEventPublisher;
 import tz.co.pharmacy.platform.kernel.Amounts;
 import tz.co.pharmacy.platform.kernel.Checks;
@@ -37,6 +40,7 @@ class SaleDebitNotesImpl implements SaleDebitNotes {
   private final SalesSettings settings;
   private final DomainEventPublisher events;
   private final FiscalDocumentsImpl fiscal;
+  private final Approvals approvals;
 
   SaleDebitNotesImpl(
       SaleRepository sales,
@@ -44,41 +48,48 @@ class SaleDebitNotesImpl implements SaleDebitNotes {
       DocumentNumbers numbers,
       SalesSettings settings,
       DomainEventPublisher events,
-      FiscalDocumentsImpl fiscal) {
+      FiscalDocumentsImpl fiscal,
+      Approvals approvals) {
     this.sales = sales;
     this.notes = notes;
     this.numbers = numbers;
     this.settings = settings;
     this.events = events;
     this.fiscal = fiscal;
+    this.approvals = approvals;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public DebitNoteQuote quote(UUID saleUid, BigDecimal net, String taxCategory) {
+    Sale sale = visibleSale(saleUid);
+    Priced priced = priced(sale, net, taxCategory);
+    return new DebitNoteQuote(
+        sale.getCustomerUid(),
+        sale.getNumber(),
+        priced.amount(),
+        priced.tax(),
+        priced.amount().add(priced.tax()));
   }
 
   @Override
   @Transactional
   public DebitNoteView issue(UUID saleUid, BigDecimal net, String taxCategory, String reason) {
     Sale sale = visibleSale(saleUid);
-    if (sale.getCustomerUid() == null) {
-      throw Refusal.invalid(
-          "debit_note_needs_customer",
-          "A debit note is charged to the sale's customer; this sale has none.",
-          "saleUid");
-    }
-    if (net == null || Amounts.money(net).signum() <= 0) {
-      throw Refusal.invalid("invalid_amount", "The amount must be more than zero.", "netAmount");
-    }
+    Priced priced = priced(sale, net, taxCategory);
     String why = Checks.text(reason, "reason", 500);
-    TaxCategory category =
-        taxCategory == null || taxCategory.isBlank()
-            ? TaxCategory.STANDARD
-            : Checks.oneOf(TaxCategory.class, taxCategory, "taxCategory");
-    BigDecimal rate =
-        category == TaxCategory.STANDARD && settings.seller().vatRegistered()
-            ? settings.standardVatRatePercent()
-            : BigDecimal.ZERO;
-    BigDecimal amount = Amounts.money(net);
-    BigDecimal tax =
-        Amounts.money(
-            amount.multiply(rate).divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP));
+    TaxCategory category = priced.category();
+    BigDecimal rate = priced.rate();
+    BigDecimal amount = priced.amount();
+    BigDecimal tax = priced.tax();
+    BigDecimal total = amount.add(tax);
+    // QA-FIN-8 (owner's decision of 6 Dec 2026): charging a customer more is a money action like a
+    // refund: above the pharmacy's approval limit a manager approves it, bound to the sale and the
+    // amount.
+    approvals.require(
+        ApprovalActions.DEBIT_NOTE,
+        total,
+        "Debit note on " + sale.getNumber() + ", " + total.toPlainString());
     SaleDebitNote note =
         notes.saveAndFlush(
             new SaleDebitNote(
@@ -115,6 +126,45 @@ class SaleDebitNotesImpl implements SaleDebitNotes {
   public List<DebitNoteView> ofSale(UUID saleUid) {
     visibleSale(saleUid);
     return notes.findBySaleUidOrderByIdAsc(saleUid).stream().map(SaleDebitNotesImpl::view).toList();
+  }
+
+  /** A note's tax category, rate, net and VAT, checked (shared by {@link #quote} and issue). */
+  private record Priced(TaxCategory category, BigDecimal rate, BigDecimal amount, BigDecimal tax) {}
+
+  private Priced priced(Sale sale, BigDecimal net, String taxCategory) {
+    if (sale.getCustomerUid() == null) {
+      throw Refusal.invalid(
+          "debit_note_needs_customer",
+          "A debit note is charged to the sale's customer; this sale has none.",
+          "saleUid");
+    }
+    if (sale.getStatus() == SaleStatus.RETURNED) {
+      throw Refusal.invalid(
+              "debit_note_on_returned_sale",
+              "Sale "
+                  + sale.getNumber()
+                  + " was returned in full; a debit note cannot charge more on it.",
+              "saleUid")
+          .with("saleNumber", sale.getNumber());
+    }
+    // QA-FIN-6: 100.005 is refused, never rounded into an amount nobody typed.
+    Amounts.requireMinorUnits(net, "netAmount");
+    if (net == null || Amounts.money(net).signum() <= 0) {
+      throw Refusal.invalid("invalid_amount", "The amount must be more than zero.", "netAmount");
+    }
+    TaxCategory category =
+        taxCategory == null || taxCategory.isBlank()
+            ? TaxCategory.STANDARD
+            : Checks.oneOf(TaxCategory.class, taxCategory, "taxCategory");
+    BigDecimal rate =
+        category == TaxCategory.STANDARD && settings.seller().vatRegistered()
+            ? settings.standardVatRatePercent()
+            : BigDecimal.ZERO;
+    BigDecimal amount = Amounts.money(net);
+    BigDecimal tax =
+        Amounts.money(
+            amount.multiply(rate).divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP));
+    return new Priced(category, rate, amount, tax);
   }
 
   /**

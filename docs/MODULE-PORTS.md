@@ -1267,4 +1267,93 @@ BigDecimal highestNormalPrice(UUID productUid, Duration within);   // max(now, N
 // inventory: ProductCatalogue += default BigDecimal highestNormalPrice(UUID productUid, Duration within)
 // StockControls.approvalUnitValue: the Normal price it falls back to (and the 10% cost floor) is the higher of the
 //   Normal price now and the highest of the last 30 days (#137).
+## Round 5 money (6 Dec 2026): the owner's money decisions and the money defects
+
+The owner's decisions of 6 Dec 2026 (debit notes, VAT rate, overpayment, payment method, lost vouchers) and QA-FIN-5,
+QA-FIN-6, QA-FX-1, QA-SALES-3, QA-SALES-4 (api#103, #104, #105, #107, #108, #116, #120).
+
+```java
+// platform.approval.ApprovalActions: four actions. Approvals are granted by approvals.grant (no per-action grants,
+//   no migration): the Administrator and Branch Manager presets, as for the other money actions.
+CUSTOMER_DEPOSIT   // ABOVE_LIMIT: the part of a customer payment above what is owed (amount = that excess)
+DEBIT_NOTE         // ABOVE_LIMIT: a sales debit note (amount = its total with VAT)
+FX_RATE_JUMP       // ALWAYS: a manual rate more than pharmacy.fx.max-rate-change-percent from the last (amount = change %)
+VOUCHER_REISSUE    // ABOVE_LIMIT: a lost voucher reissued (amount = its balance)
+
+// platform.kernel
+static final BigDecimal Checks.MAX_VAT_RATE_PERCENT = 25;
+static BigDecimal Checks.vatRate(BigDecimal value, String field);   // null = 0; outside 0..25: 422 invalid_vat_rate
+                                                                    //   (field, members min 0, max 25)
+static Refusal Refusal.tooManyRequests(String reason, String detail, String field, long retryAfterSeconds);
+// platform.persistence.IdempotencyKeys
+Outcome reserve(String key, String method, String path, String bodyFingerprint, UUID userUid, UUID branchUid);
+//   the branch is kept with the fingerprint ("<sha256>@<branch uid>", no new column): the same user replaying a key
+//   at another branch gets Mismatch (422 idempotency_key_reused). A row stored before (fingerprint alone) still
+//   replays for its user until it expires (24 h). The edge passes the request's branch.
+
+// tenancy: SettingsService.change defaultTaxRatePercent -> Checks.vatRate. catalogue: ProductCommand.taxRatePercent
+//   -> Checks.vatRate (it only picks STANDARD or zero-rated; the product is sold at the standard rate).
+
+// sales
+interface SaleDebitNotes {
+  DebitNoteView issue(UUID saleUid, BigDecimal net, String taxCategory, String reason);
+    // + 422 debit_note_on_returned_sale (sale RETURNED, field saleUid, member saleNumber),
+    //   invalid_amount_precision (netAmount, member decimals); above the approval limit 403 approval_required
+    //   DEBIT_NOTE, amount = total, reference "Debit note on <sale number>, <total plain>".
+  DebitNoteQuote quote(UUID saleUid, BigDecimal net, String taxCategory);   // same checks, no approval, no write
+  record DebitNoteQuote(UUID customerUid, String saleNumber, BigDecimal net, BigDecimal tax, BigDecimal total) {}
+}
+//   Delivery (POST /sales/{uid}/debit-notes): quote -> CustomerCredit.checkCredit(customer, total) (422
+//   credit_limit_exceeded with field netAmount, or account_on_hold) -> issue -> charge, one transaction.
+interface Vouchers {
+  VoucherView reissue(UUID uid, String reason);
+    // old voucher VOID + replacedByVoucherUid; new voucher: old balance, expiry, holder, branch, generated code,
+    //   paidBy "REISSUE" (no shift counts its cash), replacesVoucherUid. The answer carries the new code in full
+    //   (once). 422 reason_required, voucher_not_active, voucher_expired; 404 voucher_not_found (other branch);
+    //   403 approval_required VOUCHER_REISSUE (amount balance, reference "Voucher ••••XXXX"). Audited
+    //   VOUCHER_REISSUED (masked codes, reason). Publishes voucher.reissued.
+  record VoucherView(..., String createdBy, UUID replacesVoucherUid, UUID replacedByVoucherUid) {}   // two components
+}
+record VoucherReissued(EventMetadata metadata, UUID voucherUid, String code, UUID replacesVoucherUid,
+  String replacedCode, UUID branchUid, BigDecimal balance, String reason) implements DomainEvent {}  // "voucher.reissued"
+// Vouchers.issue with a chosen code: 422 weak_voucher_code (field code, members rule too_short | one_character |
+//   sequential, minLength 8): at least 8 letters/digits (dashes and spaces not counted), not one character
+//   repeated, not a run up or down.
+// At the till (VouchersImpl.spend): an unknown code counts against the cashier at the branch (SharedWindows kind
+//   "voucher-code", key tenant:user:branch); pharmacy.vouchers.wrong-code-limit (5) within wrong-code-window
+//   (PT15M) locks for wrong-code-lock (PT15M): 429 voucher_attempts_exceeded (field the payment's reference,
+//   retryAfterSeconds, Retry-After, members limit, windowMinutes), even for a right code.
+// SaleService.claimIdempotencyKey: a sale made by another user or at another branch is 422 idempotency_key_reused
+//   without its uid or number (a sale with no created_by_uid matches on its branch). No migration.
+// TillEvents.record: value with more decimals than the currency: 422 invalid_amount_precision.
+// sales V25: sales.vouchers + replaces_voucher_uid uuid, replaced_by_voucher_uid uuid (nullable, no default).
+
+// receivables
+record ReceivePaymentCommand(UUID customerUid, BigDecimal amount, String method, String reference, LocalDate date,
+  List<UUID> allocateTo, String currency, BigDecimal exchangeRate, boolean deposit) {}
+  // the eight-argument constructor stays (deposit false).
+// receivePayment: method required (422 payment_method_required, field method, member methods); under the
+//   customer's credit lock, an amount (in the base currency) above max(balance, 0) is 422 payment_exceeds_balance
+//   (field amount, members balance, amount, excess, currency) unless deposit; a deposit's excess above the approval
+//   limit is 403 approval_required CUSTOMER_DEPOSIT (amount the excess, reference "Deposit for <customer name>").
+//   Booked as before: Dr the money account / Cr 1100 for the whole payment (the excess is account credit).
+//   Checkout's excess left on account at the till is a deposit (same approval).
+
+// purchasing: SupplierDebitNotes.record: netAmount/vatAmount with too many decimals 422 invalid_amount_precision;
+//   VAT above round(net x 25%) 422 invalid_vat_amount (field vatAmount, members max, maxRatePercent); a supplier
+//   reference already on a debit note of the same supplier (any case) 422 duplicate_debit_note (field
+//   supplierReference, members number, supplierReference), checked under an advisory lock. The reference stays
+//   optional.
+// purchasing V12: partial unique index supplier_debit_notes_unique_reference (tenant_uid, supplier_uid,
+//   lower(supplier_reference)) where supplier_reference is not null, built only when no duplicates exist
+//   (otherwise a WARNING lists them and the application check alone holds).
+
+// fx: ExchangeRates.record: a rate more than pharmacy.fx.max-rate-change-percent (20) from the pair's rate in force
+//   (direct or inverse) is 403 approval_required FX_RATE_JUMP (amount = change %, reference "<BASE>/<QUOTE> <rate>",
+//   members previousRate, rate, changePercent, maxChangePercent) and not saved; approved, it is saved and audited
+//   EXCHANGE_RATE_JUMP. refresh() skips (logs) a provider rate past the same change.
+
+// finance
+void Ledger.postVoucherReissued(UUID voucherUid, String code, String replacedCode, UUID branchUid, LocalDate date,
+  BigDecimal balance);   // source VOUCHER, the new voucher's uid: Dr 2300 / Cr 2300 (2300 unchanged)
 ```

@@ -60,6 +60,18 @@ public final class ApprovalActions {
   /** Stock a transfer lost on the way, at cost, above the limit. */
   public static final String TRANSFER_SHORTFALL = "TRANSFER_SHORTFALL";
 
+  /** Money left on a customer's account as a deposit (more than they owe), above the limit. */
+  public static final String CUSTOMER_DEPOSIT = "CUSTOMER_DEPOSIT";
+
+  /** A debit note charging a sale's customer more, above the limit (QA-FIN-8). */
+  public static final String DEBIT_NOTE = "DEBIT_NOTE";
+
+  /** An exchange rate far from the pair's last one (QA-FX-1): always a manager's decision. */
+  public static final String FX_RATE_JUMP = "FX_RATE_JUMP";
+
+  /** A lost voucher voided and its balance reissued under a new code, above the limit. */
+  public static final String VOUCHER_REISSUE = "VOUCHER_REISSUE";
+
   public static final Set<String> ALWAYS =
       Set.of(
           LATE_RETURN,
@@ -71,10 +83,19 @@ public final class ApprovalActions {
           DEEP_PROMOTION,
           PERIOD_UNLOCK,
           SCHEDULE_CHANGE,
-          CREDIT_WRITE_OFF);
+          CREDIT_WRITE_OFF,
+          FX_RATE_JUMP);
 
   public static final Set<String> ABOVE_LIMIT =
-      Set.of(REFUND, STOCK_WRITE_OFF, VOUCHER, SHIFT_VARIANCE, TRANSFER_SHORTFALL);
+      Set.of(
+          REFUND,
+          STOCK_WRITE_OFF,
+          VOUCHER,
+          SHIFT_VARIANCE,
+          TRANSFER_SHORTFALL,
+          CUSTOMER_DEPOSIT,
+          DEBIT_NOTE,
+          VOUCHER_REISSUE);
 
   /**
    * #131: the actions about prices that apply at every branch. Approved for a request that names no

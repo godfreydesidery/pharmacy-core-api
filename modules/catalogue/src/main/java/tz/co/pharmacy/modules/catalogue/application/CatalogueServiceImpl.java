@@ -540,7 +540,7 @@ class CatalogueServiceImpl implements CatalogueService {
           "invalid_reorder_level", "reorderLevel must be zero or more.", "reorderLevel");
     }
     ProductRules.Kind kind = ProductRules.kind(c);
-    BigDecimal sentRate = Checks.percent(c.taxRatePercent(), "taxRatePercent");
+    BigDecimal sentRate = Checks.vatRate(c.taxRatePercent(), "taxRatePercent");
     tz.co.pharmacy.platform.kernel.TaxCategory taxCategory =
         c.taxCategory() != null
             ? c.taxCategory()

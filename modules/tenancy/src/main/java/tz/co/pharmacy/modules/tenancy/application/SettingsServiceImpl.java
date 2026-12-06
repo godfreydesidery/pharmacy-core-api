@@ -148,7 +148,7 @@ class SettingsServiceImpl implements SettingsService {
     row.change(
         command.defaultTaxRatePercent() == null
             ? null
-            : Checks.percent(command.defaultTaxRatePercent(), "defaultTaxRatePercent"),
+            : Checks.vatRate(command.defaultTaxRatePercent(), "defaultTaxRatePercent"),
         prefix,
         footer,
         command.maxDiscountPercent() == null

@@ -133,7 +133,8 @@ class ReadModelsTest extends IntegrationTest {
           .post(
               "/api/v1/receivables/payments",
               """
-              {"customerUid":"%s","amount":%d,"method":"CASH","reference":"R-%d","date":"%s"}
+              {"customerUid":"%s","amount":%d,"method":"CASH","reference":"R-%d","date":"%s",
+               "deposit":true}
               """
                   .formatted(customer, 100 + random.nextInt(5_000), i, today.minusDays(i * 40L)))
           .expect(201);
@@ -468,7 +469,8 @@ class ReadModelsTest extends IntegrationTest {
           .post(
               "/api/v1/receivables/payments",
               """
-              {"customerUid":"%s","amount":%d,"method":"CASH","reference":"S-%d","date":"%s"}
+              {"customerUid":"%s","amount":%d,"method":"CASH","reference":"S-%d","date":"%s",
+               "deposit":true}
               """
                   .formatted(customer, amounts[i], i, today.minusDays(daysAgo[i])))
           .expect(201);

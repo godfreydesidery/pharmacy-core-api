@@ -142,7 +142,11 @@ class SensitiveActionsDigest {
           Map.entry("SCHEDULE_CHANGE", "kubadilisha daraja la utoaji wa dawa"),
           Map.entry("CREDIT_WRITE_OFF", "kufuta deni la mteja"),
           Map.entry("SHIFT_VARIANCE", "kufunga zamu yenye tofauti ya fedha"),
-          Map.entry("TRANSFER_SHORTFALL", "upungufu wa uhamisho"));
+          Map.entry("TRANSFER_SHORTFALL", "upungufu wa uhamisho"),
+          Map.entry("CUSTOMER_DEPOSIT", "amana ya mteja"),
+          Map.entry("DEBIT_NOTE", "hati ya madai ya ziada"),
+          Map.entry("FX_RATE_JUMP", "kiwango cha ubadilishaji kilichobadilika sana"),
+          Map.entry("VOUCHER_REISSUE", "kutoa upya vocha iliyopotea"));
 
   /** One action in the digest. */
   record Item(Kind kind, Instant at, String actor, String what) {}

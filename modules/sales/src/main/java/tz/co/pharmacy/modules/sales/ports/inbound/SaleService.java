@@ -49,9 +49,11 @@ public interface SaleService {
   /**
    * As {@link #claimIdempotencyKey(String)}, and the sale found must have been made by the same
    * request: {@code requestFingerprint} (SHA-256 of the canonical request, the key left out) equal
-   * to the one the sale keeps. Otherwise 422 {@code idempotency_key_reused} (members {@code
-   * saleUid}, {@code saleNumber}): the key already made a sale from a different cart. A sale made
-   * before fingerprints were kept answers as before.
+   * to the one the sale keeps. A sale made by another user or at another branch is never returned:
+   * 422 {@code idempotency_key_reused} without its uid or number (QA-SALES-4). A different cart
+   * under the caller's own key is 422 {@code idempotency_key_reused} (members {@code saleUid},
+   * {@code saleNumber}): the key already made a sale from a different cart. A sale made before
+   * fingerprints were kept answers as before.
    */
   Optional<SaleView> claimIdempotencyKey(String key, String requestFingerprint);
 

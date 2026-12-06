@@ -298,6 +298,18 @@ final class Postings {
   }
 
   /**
+   * A lost voucher reissued under a new code (owner's decision of 6 Dec 2026): Dr 2300 for the lost
+   * voucher's balance / Cr 2300 for the new voucher's. The liability is the same money owed to the
+   * same holder, so 2300 does not move; the entry records the move from one voucher to the other.
+   */
+  static List<Line> voucherReissued(BigDecimal balance) {
+    List<Line> lines = new ArrayList<>();
+    debit(lines, VOUCHERS, balance);
+    credit(lines, VOUCHERS, balance);
+    return balanced(lines);
+  }
+
+  /**
    * A voucher voided with money still on it (QA-FIN-2): Dr 2300 Vouchers outstanding / Cr 4200
    * Forfeited vouchers, so the liability no longer counts the cancelled balance.
    */

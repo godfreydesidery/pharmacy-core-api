@@ -18,9 +18,21 @@ enum MoneyIn {
   BANK_TRANSFER,
   CHEQUE;
 
-  /** The method named, or {@code otherwise} when blank; 422 invalid_payment_method otherwise. */
+  /**
+   * The method named, or {@code otherwise} when blank; 422 invalid_payment_method for any other
+   * word. With {@code otherwise} null a blank method is 422 payment_method_required: a customer's
+   * payment names how the money came in (owner's decision of 6 Dec 2026; it once defaulted to cash,
+   * booking a bank transfer into the drawer).
+   */
   static MoneyIn parse(String method, MoneyIn otherwise, String field) {
     if (method == null || method.isBlank()) {
+      if (otherwise == null) {
+        throw Refusal.invalid(
+                "payment_method_required",
+                "Say how the customer paid: one of " + Arrays.toString(values()) + ".",
+                field)
+            .with("methods", Arrays.stream(values()).map(Enum::name).toList());
+      }
       return otherwise;
     }
     String name = method.trim().toUpperCase(Locale.ROOT);
