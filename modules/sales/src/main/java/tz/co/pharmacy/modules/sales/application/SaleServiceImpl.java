@@ -182,6 +182,14 @@ class SaleServiceImpl implements SaleService {
     }
     sales.holdLock("sale:" + ExecutionContext.requireTenant() + ":" + key.trim());
     Optional<Sale> made = sales.findByIdempotencyKey(key.trim());
+    if (made.isPresent() && !madeByCaller(made.get())) {
+      // QA-SALES-4: the key is the caller's (user and branch). Another cashier or branch that
+      // sends it gets no one else's sale, not even its number.
+      throw Refusal.invalid(
+          "idempotency_key_reused",
+          "This idempotency key was already used by another till; a new sale needs a new key.",
+          "idempotencyKey");
+    }
     if (made.isPresent()
         && requestFingerprint != null
         && made.get().getRequestFingerprint() != null
@@ -196,6 +204,19 @@ class SaleServiceImpl implements SaleService {
           .with("saleNumber", made.get().getNumber());
     }
     return made.map(SaleServiceImpl::view);
+  }
+
+  /**
+   * Whether the sale was made by the caller at the caller's branch: the scope of its idempotency
+   * key. A sale from before actor uids were kept (none recorded) matches on the branch alone.
+   */
+  private static boolean madeByCaller(Sale sale) {
+    UUID branch = ExecutionContext.branchUid().orElse(null);
+    if (!java.util.Objects.equals(branch, sale.getBranchUid())) {
+      return false;
+    }
+    UUID maker = sale.getCreatedByUid();
+    return maker == null || maker.equals(ExecutionContext.actor().uid());
   }
 
   @Override

@@ -60,7 +60,9 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
             sha256(body),
             ExecutionContext.current()
                 .map(frame -> frame.actor() == null ? null : frame.actor().uid())
-                .orElse(null));
+                .orElse(null),
+            // QA-SALES-4: and the branch, so a key replayed at another branch gets no answer.
+            ExecutionContext.branchUid().orElse(null));
     return switch (outcome) {
       case Reserved reserved -> {
         request.setAttribute(IdempotencyFilter.RESERVED, key);
