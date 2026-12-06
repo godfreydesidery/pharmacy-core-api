@@ -118,16 +118,17 @@ public class Approvals {
     List<String> tokens = ApprovalContext.tokens();
     if (tokens.isEmpty() || ApprovalContext.isCollecting()) {
       Refusal needed =
-          refusal(
-              "approval_required",
-              "A manager must approve this ("
-                  + action.toLowerCase().replace('_', ' ')
-                  + (value.signum() > 0 ? ", " + value.toPlainString() : "")
-                  + ").",
-              action,
-              value,
-              reference,
-              items);
+          Refusal.forbidden(
+                  "approval_required",
+                  "A manager must approve this ("
+                      + action.toLowerCase().replace('_', ' ')
+                      + (value.signum() > 0 ? ", " + value.toPlainString() : "")
+                      + ").")
+              .with("action", action)
+              .with("amount", value)
+              .with("reference", reference)
+              .with("selfApproval", selfApprovalAllowed());
+      needed = listing(needed, items);
       if (ApprovalContext.collected(needed)) {
         // A dry run (an import's check): noted, and the run goes on to find the others.
         return Optional.empty();
@@ -175,25 +176,29 @@ public class Approvals {
               > 0;
       if (!forThisAction) {
         // The approvals sent are for other actions of this request: this one needs its own.
-        throw refusal(
-            "approval_required",
-            "A manager must also approve this ("
-                + action.toLowerCase().replace('_', ' ')
-                + (value.signum() > 0 ? ", " + value.toPlainString() : "")
-                + ").",
-            action,
-            value,
-            reference,
-            items);
+        Refusal also =
+            Refusal.forbidden(
+                    "approval_required",
+                    "A manager must also approve this ("
+                        + action.toLowerCase().replace('_', ' ')
+                        + (value.signum() > 0 ? ", " + value.toPlainString() : "")
+                        + ").")
+                .with("action", action)
+                .with("amount", value)
+                .with("reference", reference)
+                .with("selfApproval", selfApprovalAllowed());
+        throw listing(also, items);
       }
-      throw refusal(
-          "approval_invalid",
-          "That approval was given for another request, branch or amount, has expired or was"
-              + " used; ask again.",
-          action,
-          value,
-          reference,
-          items);
+      Refusal invalid =
+          Refusal.forbidden(
+                  "approval_invalid",
+                  "That approval was given for another request, branch or amount, has expired or"
+                      + " was used; ask again.")
+              .with("action", action)
+              .with("amount", value)
+              .with("reference", reference)
+              .with("selfApproval", selfApprovalAllowed());
+      throw listing(invalid, items);
     }
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("action", action);
@@ -213,27 +218,16 @@ public class Approvals {
   }
 
   /**
-   * The 403 of an approval needed ({@code approval_required}) or not matching ({@code
-   * approval_invalid}): what to approve, and the items it covers when it lists them.
+   * {@code refusal} (an approval needed or not matching) listing the items it covers, when it
+   * covers several: {@code items} (at most {@link ApprovalReference#ITEMS_SHOWN}) and {@code
+   * itemCount}.
    */
-  private Refusal refusal(
-      String reason,
-      String message,
-      String action,
-      BigDecimal value,
-      String reference,
-      List<String> items) {
-    Refusal refusal =
-        Refusal.forbidden(reason, message)
-            .with("action", action)
-            .with("amount", value)
-            .with("reference", reference)
-            .with("selfApproval", selfApprovalAllowed());
-    if (items != null) {
-      refusal =
-          refusal.with("items", ApprovalReference.shown(items)).with("itemCount", items.size());
+  private static Refusal listing(Refusal refusal, List<String> items) {
+    if (items == null) {
+      return refusal;
     }
-    return refusal;
+    Refusal listed = refusal.with("items", ApprovalReference.shown(items));
+    return listed.with("itemCount", items.size());
   }
 
   /** Whether the person asking may approve this themselves (the problem's selfApproval member). */
