@@ -121,16 +121,10 @@ class FiscalAndVatTest extends IntegrationTest {
                   .formatted(product, product.substring(0, 4), LocalDate.now().plusYears(2)))
           .expect(201);
     }
-    // Opening stock is booked by a reaction after the request (FRD-11): measure the gap once every
-    // document is posted, or a posting landing later would move it.
-    eventually(
-        () ->
-            admin
-                .get("/api/v1/finance/reconciliation")
-                .expect(200)
-                .json()
-                .<List<Object>>read("$.data")
-                .isEmpty());
+    // Opening stock is booked by a reaction after the request (FRD-11: Dr 1200 / Cr 3050), so the
+    // books agree with the shelves once it lands; reconciliation cannot tell it is still to come
+    // (it expects opening stock postings only from a pharmacy's first one on).
+    eventually(() -> Math.abs(stockAtCost() - ledger("1200")) < 0.005);
     openingGap = stockAtCost() - ledger("1200");
   }
 
