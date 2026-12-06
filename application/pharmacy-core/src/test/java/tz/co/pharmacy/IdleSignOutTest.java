@@ -42,7 +42,7 @@ class IdleSignOutTest extends IntegrationTest {
                 {"code":"%s","name":"Idle %s","legalName":"Idle %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Admin","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Admin","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
@@ -51,7 +51,7 @@ class IdleSignOutTest extends IntegrationTest {
   }
 
   private Api signInAdmin() {
-    return anonymous.as(anonymous.signIn(email, "Admin#2026x-strong")).in(tenant, null);
+    return anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong")).in(tenant, null);
   }
 
   /** As if the admin last used the app {@code minutes} ago. */
@@ -162,7 +162,7 @@ class IdleSignOutTest extends IntegrationTest {
     admin.put("/api/v1/settings", "{\"idleMinutes\":5}").expect(200);
 
     // A script reports activity outside the pharmacy (the platform's 15 minutes) and works in it.
-    String token = anonymous.signIn(email, "Admin#2026x-strong");
+    String token = anonymous.signIn(email, "Mnazi#2026x-strong");
     Api outside = anonymous.as(token);
     Api inside = outside.in(tenant, null);
     assertThat(outside.post("/api/v1/auth/activity", "{}").expect(200).string("$.data.idleMinutes"))
@@ -174,7 +174,7 @@ class IdleSignOutTest extends IntegrationTest {
     outside.get("/api/v1/auth/me").expect(401);
 
     // A request in the pharmacy makes its stricter limit the session's, wherever it reports next.
-    Api fresh = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong"));
+    Api fresh = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong"));
     fresh.in(tenant, null).get("/api/v1/settings").expect(200);
     assertThat(fresh.post("/api/v1/auth/activity", "{}").expect(200).string("$.data.idleMinutes"))
         .isEqualTo("5");

@@ -46,14 +46,14 @@ class PasswordLengthTest extends IntegrationTest {
     assertThat(refused.read("$.twoFactor", Boolean.class)).isFalse();
     root.post(
             "/api/v1/platform/tenants",
-            register.formatted(code, code, code, email, "Admin#2026x-strong"))
+            register.formatted(code, code, code, email, "Mnazi#2026x-strong"))
         .expect(201);
 
-    Api me = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong"));
+    Api me = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong"));
     Response security = me.get("/api/v1/auth/security").expect(200);
     assertThat(security.read("$.data.minPasswordLength", Integer.class)).isEqualTo(15);
     assertThat(security.read("$.data.passwordLongEnoughAlone", Boolean.class)).isTrue();
-    assertThat(change(me, "Admin#2026x-strong", "Short#2026x1").expect(422).string("$.reason"))
+    assertThat(change(me, "Mnazi#2026x-strong", "Short#2026x1").expect(422).string("$.reason"))
         .isEqualTo("password_too_short");
 
     // With an authenticator app, 8 characters are enough.
@@ -65,7 +65,7 @@ class PasswordLengthTest extends IntegrationTest {
                 .expect(200)
                 .read("$.data.minPasswordLength", Integer.class))
         .isEqualTo(8);
-    change(me, "Admin#2026x-strong", "Short#2026x1").expect(200);
+    change(me, "Mnazi#2026x-strong", "Short#2026x1").expect(200);
     assertThat(
             me.get("/api/v1/auth/security")
                 .expect(200)
@@ -90,6 +90,53 @@ class PasswordLengthTest extends IntegrationTest {
                 .expect(200)
                 .read("$.data.minPasswordLength", Integer.class))
         .isEqualTo(15);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-AUTH-9b: sign-up and change-password refuse the person's name and the pharmacy's name or"
+          + " code")
+  void ownAndPharmacyNamesRefused() {
+    Api anonymous = api();
+    Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
+    String code = "PN" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String email = "owner-" + code.toLowerCase() + "@test.local";
+    String register =
+        """
+        {"code":"%s","name":"Kibo Dawa %s","legalName":"Kibo Dawa %s Ltd","country":"TZ",
+         "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
+         "headOffice":{"code":"HQ","name":"Head Office"},
+         "admin":{"name":"Neema Mushi","email":"%s","password":"%s"}}
+        """;
+    // Signing up: the pharmacy being registered is known by the names in the request.
+    Response named =
+        root.post(
+                "/api/v1/platform/tenants",
+                register.formatted(code, code, code, email, "Kibo Dawa " + code + " 2026"))
+            .expect(422);
+    assertThat(named.string("$.reason")).isEqualTo("common_password");
+    assertThat(named.string("$.field")).isEqualTo("admin.password");
+    root.post(
+            "/api/v1/platform/tenants",
+            register.formatted(code, code, code, email, "Mnazi#2026x-strong"))
+        .expect(201);
+
+    Api me = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong"));
+    for (String weak :
+        new String[] {
+          // A word of the display name.
+          "Neema-kilimanjaro-77",
+          // The pharmacy's code, and its name without case and spaces.
+          code.toLowerCase() + "-mwembe-mrefu-77",
+          ("kibo dawa " + code + " !!").toLowerCase(),
+          // A common word with a year, repeated.
+          "Welcome2026Welcome"
+        }) {
+      assertThat(change(me, "Mnazi#2026x-strong", weak).expect(422).string("$.reason"))
+          .as(weak)
+          .isEqualTo("common_password");
+    }
+    change(me, "Mnazi#2026x-strong", "Embe#2026-kilimanjaro").expect(200);
   }
 
   private static Response change(Api me, String current, String next) {

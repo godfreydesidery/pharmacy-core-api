@@ -35,6 +35,7 @@ class PasswordResetServiceImpl implements PasswordResetService {
   private final PasswordResetRepository resets;
   private final SessionRepository sessions;
   private final Passwords passwords;
+  private final PasswordOwners owners;
   private final AuditLog audit;
   private final ObjectProvider<AccessNotices> notices;
   private final TransactionTemplate writes;
@@ -53,6 +54,7 @@ class PasswordResetServiceImpl implements PasswordResetService {
       tz.co.pharmacy.modules.access.persistence.PasskeyRepository passkeys,
       SessionRepository sessions,
       Passwords passwords,
+      PasswordOwners owners,
       AuditLog audit,
       ObjectProvider<AccessNotices> notices,
       PlatformTransactionManager transactionManager,
@@ -64,6 +66,7 @@ class PasswordResetServiceImpl implements PasswordResetService {
     this.passkeys = passkeys;
     this.sessions = sessions;
     this.passwords = passwords;
+    this.owners = owners;
     this.audit = audit;
     this.notices = notices;
     this.writes = new TransactionTemplate(transactionManager);
@@ -147,7 +150,12 @@ class PasswordResetServiceImpl implements PasswordResetService {
         users.findByUid(reset.getUserUid()).orElseThrow(PasswordResetServiceImpl::invalidToken);
     // A reset removes the passkeys (below); an authenticator app stays, so it sets the minimum.
     String hash =
-        passwords.hash(newPassword, "newPassword", user.getEmail(), user.isTwoFactorEnabled());
+        passwords.hash(
+            newPassword,
+            "newPassword",
+            user.getEmail(),
+            user.isTwoFactorEnabled(),
+            owners.of(user));
     ExecutionContext.callAs(
         SessionIssuer.userFrame(user),
         () -> {

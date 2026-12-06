@@ -15,8 +15,8 @@ import tz.co.pharmacy.support.Staff;
 /** Stock-takes: a count sheet of the branch, recorded counts, and posting the differences. */
 class StockCountsTest extends IntegrationTest {
 
-  private static final String OWNER_PASSWORD = "Admin#2026x-strong";
-  private static final String MANAGER_PASSWORD = "Manager#2026x-strong";
+  private static final String OWNER_PASSWORD = "Mnazi#2026x-strong";
+  private static final String MANAGER_PASSWORD = "Mpera#2026x-strong";
 
   @Test
   @DisplayName("a stock-take lists every batch, values the differences and posts corrections once")
@@ -32,12 +32,12 @@ class StockCountsTest extends IntegrationTest {
                 {"code":"%s","name":"Count %s","legalName":"Count %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Admin","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Admin","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
             .string("$.data.uid");
-    Api admin = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong")).in(tenant, null);
+    Api admin = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong")).in(tenant, null);
     String branch =
         admin.get("/api/v1/auth/me").expect(200).string("$.data.memberships[0].branches[0].uid");
     Api hq = admin.in(tenant, branch);

@@ -37,8 +37,8 @@ import tz.co.pharmacy.support.Staff;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class FxRateHoldTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
-  private static final String STAFF_PASSWORD = "Staff#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
+  private static final String STAFF_PASSWORD = "Mtende#2026x-strong";
   private static final ZoneId DAR = ZoneId.of("Africa/Dar_es_Salaam");
 
   /** USD per 1 TZS, as the feed answers; the refresh stores TZS per 1 USD. */

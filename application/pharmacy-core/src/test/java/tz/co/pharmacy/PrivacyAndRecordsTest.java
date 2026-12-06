@@ -36,7 +36,7 @@ import tz.co.pharmacy.support.Staff;
  */
 class PrivacyAndRecordsTest extends IntegrationTest {
 
-  private static final String PASSWORD = "Staff#2026x-strong";
+  private static final String PASSWORD = "Mtende#2026x-strong";
 
   @Autowired DataSource dataSource;
 
@@ -64,12 +64,12 @@ class PrivacyAndRecordsTest extends IntegrationTest {
                 {"code":"%s","name":"Privacy %s","legalName":"Privacy %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Neema Owner","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Neema Owner","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
             .string("$.data.uid");
-    admin = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong")).in(tenant, null);
+    admin = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong")).in(tenant, null);
     String branch =
         admin.get("/api/v1/auth/me").expect(200).string("$.data.memberships[0].branches[0].uid");
     hq = admin.in(tenant, branch);

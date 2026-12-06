@@ -47,9 +47,9 @@ import tz.co.pharmacy.support.Staff;
  */
 class VoucherCodesTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
-  private static final String MANAGER_PASSWORD = "Manager#2026x-strong";
-  private static final String CASHIER_PASSWORD = "Cashier#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
+  private static final String MANAGER_PASSWORD = "Mpera#2026x-strong";
+  private static final String CASHIER_PASSWORD = "Mchungwa#2026x-strong";
   private static final String CODE = "GIFTVC7K2Q99";
   private static final String MASKED = "••••2Q99";
 

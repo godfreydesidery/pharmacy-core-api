@@ -39,12 +39,12 @@ class ManagedLoginsTest extends IntegrationTest {
                 {"code":"%s","name":"Managed %s","legalName":"Managed %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Admin","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Admin","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
             .string("$.data.uid");
-    admin = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong")).in(tenant, null);
+    admin = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong")).in(tenant, null);
     List<String> roles =
         admin.get("/api/v1/roles").expect(200).json().read("$.data[?(@.code == 'CASHIER')].uid");
     cashierRole = roles.getFirst();
@@ -221,7 +221,7 @@ class ManagedLoginsTest extends IntegrationTest {
             .post(
                 "/api/v1/users",
                 """
-                {"name":"Rehema","email":"%s","password":"Staff#2026x-strong","roleUid":"%s",
+                {"name":"Rehema","email":"%s","password":"Mtende#2026x-strong","roleUid":"%s",
                  "allBranches":true}
                 """
                     .formatted(email, cashierRole))
@@ -230,7 +230,7 @@ class ManagedLoginsTest extends IntegrationTest {
     anonymous
         .post(
             "/api/v1/auth/sign-in",
-            "{\"email\":\"" + email + "\",\"password\":\"Staff#2026x-strong\"}")
+            "{\"email\":\"" + email + "\",\"password\":\"Mtende#2026x-strong\"}")
         .expect(401);
 
     // A field left out of an edit keeps the setting.

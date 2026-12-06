@@ -9,7 +9,7 @@ import java.util.List;
 public final class Roots {
 
   public static final String SECOND_EMAIL = "second-root@test.local";
-  public static final String SECOND_PASSWORD = "Root2#Test2026-strong";
+  public static final String SECOND_PASSWORD = "Nanasi2#Test2026-strong";
 
   private Roots() {}
 

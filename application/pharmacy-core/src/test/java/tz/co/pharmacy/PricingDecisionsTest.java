@@ -32,7 +32,7 @@ import tz.co.pharmacy.support.Staff;
  */
 class PricingDecisionsTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
   private static final String STAFF_PASSWORD = "Pharm#2026x-strong";
 
   @Autowired DataSource dataSource;

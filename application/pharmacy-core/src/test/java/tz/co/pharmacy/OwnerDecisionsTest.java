@@ -66,12 +66,12 @@ class OwnerDecisionsTest extends IntegrationTest {
                 {"code":"%s","name":"Decisions %s","legalName":"Decisions %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Admin","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Admin","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
             .string("$.data.uid");
-    admin = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong")).in(tenantUid, null);
+    admin = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong")).in(tenantUid, null);
     branchUid =
         admin.get("/api/v1/auth/me").expect(200).string("$.data.memberships[0].branches[0].uid");
     till = admin.in(tenantUid, branchUid);
@@ -498,7 +498,7 @@ class OwnerDecisionsTest extends IntegrationTest {
             .post("/api/v1/branches", "{\"code\":\"ARU\",\"name\":\"Arusha\"}")
             .expect(201)
             .string("$.data.uid");
-    String password = "Manager#2026x-strong";
+    String password = "Mpera#2026x-strong";
     Staff.Login aru =
         Staff.login(admin, anonymous, "Arusha Manager", "BRANCH_MANAGER", password, other);
     Api arusha = anonymous.as(anonymous.signIn(aru.signIn(), password)).in(tenantUid, other);

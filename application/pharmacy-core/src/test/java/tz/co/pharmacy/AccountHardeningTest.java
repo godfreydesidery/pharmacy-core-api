@@ -57,12 +57,12 @@ class AccountHardeningTest extends IntegrationTest {
                 {"code":"%s","name":"Hardened %s","legalName":"Hardened %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Neema Mushi","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Neema Mushi","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
             .string("$.data.uid");
-    token = anonymous.signIn(email, "Admin#2026x-strong");
+    token = anonymous.signIn(email, "Mnazi#2026x-strong");
     admin = anonymous.as(token).in(tenant, null);
   }
 
@@ -96,7 +96,7 @@ class AccountHardeningTest extends IntegrationTest {
                 .expect(422)
                 .string("$.reason"))
         .isEqualTo("invalid_password");
-    me.post("/api/v1/auth/confirm-identity", "{\"password\":\"Admin#2026x-strong\"}").expect(200);
+    me.post("/api/v1/auth/confirm-identity", "{\"password\":\"Mnazi#2026x-strong\"}").expect(200);
     me.post("/api/v1/auth/passkeys/register/options", "{}").expect(200);
   }
 
@@ -153,7 +153,7 @@ class AccountHardeningTest extends IntegrationTest {
       Response refused =
           me.post(
               "/api/v1/auth/change-password",
-              "{\"currentPassword\":\"Admin#2026x-strong\",\"newPassword\":\"%s\"}"
+              "{\"currentPassword\":\"Mnazi#2026x-strong\",\"newPassword\":\"%s\"}"
                   .formatted(weak));
       assertThat(refused.expect(422).string("$.reason"))
           .as(weak)
@@ -171,7 +171,7 @@ class AccountHardeningTest extends IntegrationTest {
       Response refused =
           me.post(
               "/api/v1/auth/change-password",
-              "{\"currentPassword\":\"Admin#2026x-strong\",\"newPassword\":\"%s\"}"
+              "{\"currentPassword\":\"Mnazi#2026x-strong\",\"newPassword\":\"%s\"}"
                   .formatted(weak));
       assertThat(refused.expect(422).string("$.reason")).as(weak).isEqualTo("common_password");
     }
