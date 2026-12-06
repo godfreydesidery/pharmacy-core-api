@@ -229,7 +229,10 @@ class CheckoutService implements Checkout {
                 product.schedule() == null ? Schedule.OTC.name() : product.schedule().name(),
                 promoted ? priced.promotionUid() : null,
                 promoted ? priced.label() : null,
-                product.taxCategory()));
+                product.taxCategory(),
+                // #130: what the line's price stands on, for a stacked discount past the maximum.
+                priced == null ? null : priced.retailPrice(),
+                priced == null ? 0 : priced.discountLayers()));
       }
     }
     requireControlledPrescription(command, products);
