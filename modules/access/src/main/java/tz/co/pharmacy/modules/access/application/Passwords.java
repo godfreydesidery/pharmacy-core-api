@@ -1,5 +1,6 @@
 package tz.co.pharmacy.modules.access.application;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
@@ -21,8 +22,10 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  *       password is set. Passwords from operator configuration (the first root administrator, who
  *       must then enrol a second factor, and the local demonstration seed) need 8.
  *   <li>Not a commonly used or easily guessed password: a blocklist of the most common ones, one
- *       character repeated, a run like {@code 12345678} or {@code abcdefgh}, or the account's own
- *       email name.
+ *       character repeated, a run like {@code 12345678} or {@code abcdefgh}, the account's own
+ *       email name, or, whatever the length (QA-AUTH-9), a short piece repeated, or only common
+ *       words and keyboard walks padded with digits ({@code passwordpassword}, {@code
+ *       Password1234567}, {@code qwertyuiopasdfgh}): see {@link #patterned}.
  *   <li>Argon2id with 19 MiB, 2 iterations, 1 lane (OWASP's minimum). Hashes made with the older
  *       settings still verify: the settings are stored in each hash.
  *   <li>At most a few hashes at once per server, so a burst of sign-ins or password changes cannot
@@ -231,7 +234,11 @@ class Passwords {
           .with("maxLength", MAX_LENGTH);
     }
     String lower = password.toLowerCase(Locale.ROOT);
-    if (COMMON.contains(lower) || repeated(lower) || run(lower) || ownName(lower, email)) {
+    if (COMMON.contains(lower)
+        || repeated(lower)
+        || run(lower)
+        || ownName(lower, email)
+        || patterned(lower)) {
       throw Refusal.invalid(
           "common_password",
           "That password is too easy to guess; choose one that is not a common word, a run of"
@@ -239,6 +246,206 @@ class Passwords {
           field);
     }
     return password;
+  }
+
+  /**
+   * Base words of common passwords (QA-AUTH-9): what people pad, repeat or join to reach a length.
+   * Four letters or more, lower case, in their plain spelling (a {@code p@ssw0rd} is read as {@code
+   * password} first).
+   */
+  static final Set<String> COMMON_WORDS =
+      Set.of(
+          "password",
+          "passwd",
+          "qwerty",
+          "azerty",
+          "iloveyou",
+          "loveyou",
+          "sunshine",
+          "princess",
+          "football",
+          "baseball",
+          "soccer",
+          "welcome",
+          "admin",
+          "administrator",
+          "letmein",
+          "trustno",
+          "superman",
+          "batman",
+          "monkey",
+          "dragon",
+          "master",
+          "computer",
+          "internet",
+          "whatever",
+          "starwars",
+          "changeme",
+          "default",
+          "secret",
+          "hello",
+          "shadow",
+          "freedom",
+          "blessed",
+          "jesus",
+          "christ",
+          "michael",
+          "summer",
+          "winter",
+          "money",
+          "login",
+          "test",
+          "testing",
+          "pharmacy",
+          "pharmacist",
+          "chemist",
+          "medicine",
+          "hospital",
+          "clinic",
+          "doctor",
+          "health",
+          "dawa",
+          "duka",
+          "tanzania",
+          "bongo",
+          "karibu",
+          "jambo",
+          "habari",
+          "asante",
+          "mungu",
+          "yesu",
+          "allah",
+          "nakupenda",
+          "mpenzi",
+          "simba",
+          "yanga",
+          "mpesa",
+          "pesa");
+
+  /** Rows, columns and runs of the keyboard and the alphabet, walked either way (QA-AUTH-9). */
+  private static final List<String> WALKS =
+      walks(
+          "qwertyuiop",
+          "asdfghjkl",
+          "zxcvbnm",
+          "1234567890",
+          "abcdefghijklmnopqrstuvwxyz",
+          "1qaz2wsx3edc4rfv5tgb6yhn7ujm8ik9ol0p",
+          "qazwsxedcrfvtgbyhnujmikolp",
+          "zaq1xsw2cde3vfr4bgt5nhy6mju7ki8lo9p0");
+
+  /** The shortest piece of a walk taken as one. */
+  private static final int WALK_PIECE = 3;
+
+  private static List<String> walks(String... lines) {
+    List<String> all = new java.util.ArrayList<>();
+    for (String line : lines) {
+      all.add(line);
+      all.add(new StringBuilder(line).reverse().toString());
+    }
+    return List.copyOf(all);
+  }
+
+  /**
+   * QA-AUTH-9: a long password that is still a common one, whatever its length. The password is
+   * read in lower case without spaces and punctuation, and again with look-alike characters read as
+   * letters ({@code p@ssw0rd} as {@code password}); digits padding either end are set aside. It is
+   * refused when what is left:
+   *
+   * <ul>
+   *   <li>is one piece repeated, shorter than the length a password must have alone ({@code
+   *       passwordpassword}, {@code abcabcabcabcabc});
+   *   <li>is made only of common words, keyboard walks and runs ({@code Password1234567}, {@code
+   *       qwertyuiopasdfgh}, {@code iloveyouiloveyou}, {@code 123456789012345}).
+   * </ul>
+   */
+  static boolean patterned(String lower) {
+    // Only ASCII spaces and punctuation are dropped: any other character (an emoji, a symbol of
+    // another script) is something a guesser must find too.
+    String compact = lower.replaceAll("[\\p{Punct}\\s]", "");
+    for (String form : List.of(compact, plain(lower))) {
+      if (form.isEmpty()) {
+        continue;
+      }
+      String core = form.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
+      if (repeatedPiece(form) || repeatedPiece(core)) {
+        return true;
+      }
+      if (core.isEmpty() ? common(form) : common(core)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The password without the digits and symbols padding its ends, its look-alike characters read as
+   * the letters they stand for, ASCII spaces and punctuation dropped: {@code P@ssw0rd-2026!} is
+   * {@code password}.
+   */
+  private static String plain(String lower) {
+    String middle = lower.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
+    StringBuilder plain = new StringBuilder();
+    for (int i = 0; i < middle.length(); i++) {
+      char letter =
+          switch (middle.charAt(i)) {
+            case '0' -> 'o';
+            case '1', '!', '|' -> 'i';
+            case '3' -> 'e';
+            case '4', '@' -> 'a';
+            case '5', '$' -> 's';
+            case '7', '+' -> 't';
+            case '8' -> 'b';
+            default -> middle.charAt(i);
+          };
+      boolean asciiPunctuation =
+          letter < 128 && (Character.isWhitespace(letter) || !Character.isLetterOrDigit(letter));
+      if (!asciiPunctuation) {
+        plain.append(letter);
+      }
+    }
+    return plain.toString();
+  }
+
+  /** One piece over and over, the piece shorter than a password that stands alone. */
+  private static boolean repeatedPiece(String text) {
+    int length = text.length();
+    for (int piece = 1; piece <= length / 2; piece++) {
+      if (length % piece == 0
+          && piece < MIN_LENGTH_ALONE
+          && text.equals(text.substring(0, piece).repeat(length / piece))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether {@code text} is made only of common words and keyboard or alphabet walks. */
+  private static boolean common(String text) {
+    int length = text.length();
+    boolean[] reachable = new boolean[length + 1];
+    reachable[0] = true;
+    for (int i = 0; i < length; i++) {
+      if (!reachable[i]) {
+        continue;
+      }
+      for (int end = i + WALK_PIECE; end <= length; end++) {
+        String piece = text.substring(i, end);
+        if (COMMON_WORDS.contains(piece) || walked(piece)) {
+          reachable[end] = true;
+        }
+      }
+    }
+    return reachable[length];
+  }
+
+  private static boolean walked(String piece) {
+    for (String walk : WALKS) {
+      if (walk.contains(piece)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** One character over and over: {@code aaaaaaaa}. */

@@ -159,6 +159,22 @@ class AccountHardeningTest extends IntegrationTest {
           .as(weak)
           .isIn("common_password", "weak_password", "password_too_short");
     }
+    // QA-AUTH-9 (#106): long enough, and still common.
+    for (String weak :
+        List.of(
+            "passwordpassword",
+            "Password1234567",
+            "123456789012345",
+            "qwertyuiopasdfgh",
+            "iloveyouiloveyou",
+            "pharmacypharmacy")) {
+      Response refused =
+          me.post(
+              "/api/v1/auth/change-password",
+              "{\"currentPassword\":\"Admin#2026x-strong\",\"newPassword\":\"%s\"}"
+                  .formatted(weak));
+      assertThat(refused.expect(422).string("$.reason")).as(weak).isEqualTo("common_password");
+    }
   }
 
   @Test
