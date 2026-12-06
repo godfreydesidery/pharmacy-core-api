@@ -598,56 +598,256 @@ class ControlsStockTest extends IntegrationTest {
 
   @Test
   @DisplayName(
-      "QA-IMP-1: a product import changing two classes lists both rows but one approval, the first"
-          + " row's; with it the import saves both; another product's approval is refused")
+      "QA-IMP-2: a product import moving Paracetamol to PRESCRIPTION and Morphine CONTROLLED to OTC"
+          + " needs an approval for each class it names, morphine on its own; the first row's"
+          + " approval, or the other one alone, is refused; with both it saves both rows")
   void scheduleChangeImport() {
-    String codeine = product("Codeine 30mg", "OTC", 150);
-    String tramadol = product("Tramadol 50mg", "OTC", 200);
+    String paracetamol = product("Paracetamol 500mg", "OTC", 150);
+    String morphine = product("Morphine 10mg", "CONTROLLED", 200);
+    String para = sku(paracetamol);
+    String mor = sku(morphine);
     byte[] file =
         ("Code,Name,Type,Generic name,Dosage form,Schedule,Cost,Price\r\n"
-                + "%s,Codeine 30mg,MEDICINE,Codeine 30mg,TABLET,PRESCRIPTION,150,300\r\n"
-                + "%s,Tramadol 50mg,MEDICINE,Tramadol 50mg,TABLET,PRESCRIPTION,200,400\r\n")
-            .formatted(sku(codeine), sku(tramadol))
+                + "%s,Paracetamol 500mg,MEDICINE,Paracetamol 500mg,TABLET,PRESCRIPTION,150,300\r\n"
+                + "%s,Morphine 10mg,MEDICINE,Morphine 10mg,TABLET,OTC,200,400\r\n")
+            .formatted(para, mor)
             .getBytes(StandardCharsets.UTF_8);
-    // Imported from the catalogue, without a branch: the approval is asked without one too.
+    // Imported from the catalogue, without a branch: the approvals are asked without one too.
     Api editor = manager.in(tenant, null);
 
     Response check = editor.upload("/api/v1/products/import/check", "products.csv", file);
     assertThat(check.expect(200).json().<List<String>>read("$.data.problems[*].reason"))
         .containsExactly("approval_required", "approval_required");
-    assertThat(check.json().<List<Integer>>read("$.data.problems[*].row")).containsExactly(2, 3);
-    // One approval covers the file's class changes: the first row names it.
-    assertThat(check.json().<List<Object>>read("$.data.approvals")).hasSize(1);
+    // Approved for the whole file, not row by row.
+    assertThat(check.json().<List<Integer>>read("$.data.problems[*].row"))
+        .containsExactly((Integer) null, (Integer) null);
+    assertThat(check.json().<List<Object>>read("$.data.approvals")).hasSize(2);
+    // The controlled medicine's change has an approval of its own that names it.
     assertThat(check.string("$.data.approvals[0].action")).isEqualTo("SCHEDULE_CHANGE");
-    assertThat(check.string("$.data.approvals[0].reference"))
-        .isEqualTo("Codeine 30mg: OTC to PRESCRIPTION");
+    assertThat(check.read("$.data.approvals[0].amount", Double.class)).isZero();
+    String controlled = check.string("$.data.approvals[0].reference");
+    assertThat(controlled)
+        .startsWith("1 controlled: Morphine 10mg (" + mor + "): CONTROLLED → OTC #");
+    assertThat(check.json().<List<String>>read("$.data.approvals[0].items"))
+        .containsExactly("Morphine 10mg (" + mor + "): CONTROLLED → OTC");
+    assertThat(check.read("$.data.approvals[0].itemCount", Integer.class)).isEqualTo(1);
+    String others = check.string("$.data.approvals[1].reference");
+    assertThat(others).startsWith("Paracetamol 500mg (" + para + "): OTC → PRESCRIPTION #");
+    assertThat(check.json().<List<String>>read("$.data.approvals[1].items"))
+        .containsExactly("Paracetamol 500mg (" + para + "): OTC → PRESCRIPTION");
     assertThat(check.optional("$.data.approvals[0].branchUid")).isNull();
 
-    // The second row's approval is not the one the import asks for.
-    String wrong = approval(editor, "SCHEDULE_CHANGE", 0, "Tramadol 50mg: OTC to PRESCRIPTION");
+    // The approval the first row used to name covers nothing of this file: refused, nothing saved.
+    String firstRow =
+        approval(editor, "SCHEDULE_CHANGE", 0, "Paracetamol 500mg: OTC to PRESCRIPTION");
+    // Nor does the paracetamol's approval alone cover the morphine.
+    String othersOnly = approval(editor, "SCHEDULE_CHANGE", 0, others);
+    for (String wrong : List.of(firstRow, othersOnly)) {
+      Response refused =
+          editor
+              .upload("/api/v1/products/import", "products.csv", file, "X-Approval", wrong)
+              .expect(200);
+      assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
+      assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
+          .containsExactly("approval_invalid");
+      assertThat(refused.string("$.data.problems[0].approval.reference")).isEqualTo(controlled);
+      assertThat(schedule(morphine)).isEqualTo("CONTROLLED");
+      assertThat(schedule(paracetamol)).isEqualTo("OTC");
+    }
+
+    String forMorphine = approval(editor, "SCHEDULE_CHANGE", 0, controlled);
+    Response saved =
+        editor
+            .upload(
+                "/api/v1/products/import",
+                "products.csv",
+                file,
+                "X-Approval",
+                forMorphine + ", " + approval(editor, "SCHEDULE_CHANGE", 0, others))
+            .expect(200);
+    assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
+    assertThat(schedule(paracetamol)).isEqualTo("PRESCRIPTION");
+    assertThat(schedule(morphine)).isEqualTo("OTC");
+  }
+
+  @Test
+  @DisplayName(
+      "QA-IMP-2: a class-change file changed after its approval (same first row, another second"
+          + " row) is refused and nothing is saved; the file approved still imports")
+  void changedFileIsRefused() {
+    String codeine = product("Codeine 30mg", "OTC", 150);
+    String tramadol = product("Tramadol 50mg", "OTC", 200);
+    String aspirin = product("Aspirin 300mg", "OTC", 50);
+    String header = "Code,Name,Type,Generic name,Dosage form,Schedule,Cost,Price\r\n";
+    String first = "%s,Codeine 30mg,MEDICINE,Codeine 30mg,TABLET,PRESCRIPTION,150,300\r\n";
+    byte[] approved =
+        (header + first + "%s,Tramadol 50mg,MEDICINE,Tramadol 50mg,TABLET,PRESCRIPTION,200,400\r\n")
+            .formatted(sku(codeine), sku(tramadol))
+            .getBytes(StandardCharsets.UTF_8);
+    byte[] changed =
+        (header + first + "%s,Aspirin 300mg,MEDICINE,Aspirin 300mg,TABLET,PRESCRIPTION,50,100\r\n")
+            .formatted(sku(codeine), sku(aspirin))
+            .getBytes(StandardCharsets.UTF_8);
+    Api editor = manager.in(tenant, null);
+
+    Response check = editor.upload("/api/v1/products/import/check", "products.csv", approved);
+    String reference = check.expect(200).string("$.data.approvals[0].reference");
+    assertThat(reference)
+        .startsWith("Codeine 30mg (" + sku(codeine) + "): OTC → PRESCRIPTION and 1 more #");
+    assertThat(check.json().<List<String>>read("$.data.approvals[0].items"))
+        .containsExactly(
+            "Codeine 30mg (" + sku(codeine) + "): OTC → PRESCRIPTION",
+            "Tramadol 50mg (" + sku(tramadol) + "): OTC → PRESCRIPTION");
+    // The other file starts the same way and counts as many changes, but is another file.
+    Response other = editor.upload("/api/v1/products/import/check", "products.csv", changed);
+    assertThat(other.expect(200).string("$.data.approvals[0].reference"))
+        .startsWith("Codeine 30mg (" + sku(codeine) + "): OTC → PRESCRIPTION and 1 more #")
+        .isNotEqualTo(reference);
+
+    String token = approval(editor, "SCHEDULE_CHANGE", 0, reference);
     Response refused =
         editor
-            .upload("/api/v1/products/import", "products.csv", file, "X-Approval", wrong)
+            .upload("/api/v1/products/import", "products.csv", changed, "X-Approval", token)
             .expect(200);
     assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
     assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
         .containsExactly("approval_invalid");
+    assertThat(schedule(codeine)).isEqualTo("OTC");
+    assertThat(schedule(aspirin)).isEqualTo("OTC");
 
-    String token =
-        approval(
-            editor,
-            check.string("$.data.approvals[0].action"),
-            0,
-            check.string("$.data.approvals[0].reference"));
+    // Nothing was saved, so the approval is still unused: the file it was given for imports.
     Response saved =
         editor
-            .upload("/api/v1/products/import", "products.csv", file, "X-Approval", token)
+            .upload("/api/v1/products/import", "products.csv", approved, "X-Approval", token)
             .expect(200);
     assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
-    assertThat(admin.get("/api/v1/products/" + codeine).expect(200).string("$.data.schedule"))
-        .isEqualTo("PRESCRIPTION");
-    assertThat(admin.get("/api/v1/products/" + tramadol).expect(200).string("$.data.schedule"))
-        .isEqualTo("PRESCRIPTION");
+    assertThat(schedule(codeine)).isEqualTo("PRESCRIPTION");
+    assertThat(schedule(tramadol)).isEqualTo("PRESCRIPTION");
+    assertThat(schedule(aspirin)).isEqualTo("OTC");
+  }
+
+  @Test
+  @DisplayName(
+      "QA-IMP-2, QA-STOCK-5: late opening stock is approved for what it is worth, a cost-0 line"
+          + " valued as a write-off is, naming what it adds; an import for the whole file's total"
+          + " and only that file")
+  void lateOpeningStockApproval() {
+    String paracetamol = product("Paracetamol 500mg", "OTC", 1_000);
+    String morphine = product("Morphine 10mg", "CONTROLLED", 3_000);
+    String amoxicillin = product("Amoxicillin 500mg", "OTC", 1_500);
+    opening(manager, paracetamol, "PCM-1", 10, 1_000);
+    // The branch receives goods: from now on opening stock needs a manager.
+    String supplier =
+        admin
+            .post("/api/v1/suppliers", "{\"name\":\"Lake Drugs\",\"paymentTerms\":\"COD\"}")
+            .expect(201)
+            .string("$.data.uid");
+    manager
+        .post(
+            "/api/v1/goods-receipts",
+            """
+            {"supplierUid":"%s","supplierInvoiceNumber":"INV-1","lines":[
+              {"productUid":"%s","batchNumber":"AMX-1","expiryDate":"%s","quantity":4,"unitCost":1500}]}
+            """
+                .formatted(supplier, amoxicillin, LocalDate.now().plusYears(1)))
+        .expect(201);
+
+    // One line at cost 0: valued at the latest receipt cost, 100,000 × 1,500, and named.
+    String free = openingBody(amoxicillin, "AMX-2", 100_000, 0);
+    Response single = manager.post("/api/v1/stock/opening", free).expect(403);
+    assertThat(single.string("$.action")).isEqualTo("LATE_OPENING_STOCK");
+    assertThat(single.read("$.amount", Double.class)).isEqualTo(150_000_000.0);
+    assertThat(single.string("$.reference"))
+        .isEqualTo("Opening stock Amoxicillin 500mg (" + sku(amoxicillin) + ") AMX-2 × 100000");
+
+    String expiry = LocalDate.now().plusYears(1).toString();
+    String header = "Code,Batch number,Expiry date,Quantity,Unit cost\r\n";
+    String first = sku(paracetamol) + ",PCM-9," + expiry + ",1,1\r\n";
+    byte[] file =
+        (header
+                + first
+                + sku(morphine)
+                + ",MOR-9,"
+                + expiry
+                + ",1000,3000\r\n"
+                + sku(amoxicillin)
+                + ",AMX-9,"
+                + expiry
+                + ",10,0\r\n")
+            .getBytes(StandardCharsets.UTF_8);
+    String base = "/api/v1/stock/opening/import";
+
+    // The whole file's value: paracetamol at its average cost (a cost of 1 says nothing of its
+    // worth), 1,000 morphine at 3,000, amoxicillin at its receipt cost; one approval, on the file.
+    Response check = manager.upload(base + "/check", "stock.csv", file).expect(200);
+    assertThat(check.json().<List<String>>read("$.data.problems[*].reason"))
+        .containsExactly("approval_required");
+    assertThat(check.json().<List<Integer>>read("$.data.problems[*].row"))
+        .containsExactly((Integer) null);
+    assertThat(check.json().<List<Object>>read("$.data.approvals")).hasSize(1);
+    assertThat(check.string("$.data.approvals[0].action")).isEqualTo("LATE_OPENING_STOCK");
+    double total = check.read("$.data.approvals[0].amount", Double.class);
+    assertThat(total).isEqualTo(1_000.0 + 3_000_000.0 + 15_000.0);
+    String reference = check.string("$.data.approvals[0].reference");
+    assertThat(reference)
+        .startsWith(
+            "Opening stock: Paracetamol 500mg (" + sku(paracetamol) + ") PCM-9 × 1 and 2 more #");
+    assertThat(check.json().<List<String>>read("$.data.approvals[0].items"))
+        .containsExactly(
+            "Paracetamol 500mg (" + sku(paracetamol) + ") PCM-9 × 1 = 1000.00",
+            "Morphine 10mg (" + sku(morphine) + ") MOR-9 × 1000 = 3000000.00",
+            "Amoxicillin 500mg (" + sku(amoxicillin) + ") AMX-9 × 10 = 15000.00");
+    assertThat(check.string("$.data.approvals[0].branchUid")).isEqualTo(hq);
+
+    // The first row's value, or the old generic reference: refused, and no morphine goes in.
+    for (String wrong :
+        List.of(
+            approval(manager, "LATE_OPENING_STOCK", 1, reference),
+            approval(manager, "LATE_OPENING_STOCK", 1, "Opening stock IMPORT"))) {
+      Response refused = manager.upload(base, "stock.csv", file, "X-Approval", wrong).expect(200);
+      assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
+      assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
+          .containsExactly("approval_invalid");
+      assertThat(onHand(manager, morphine)).isZero();
+    }
+
+    // The file's approval does not cover another file that starts the same way and has as many
+    // rows, though worth less.
+    String token = approval(manager, "LATE_OPENING_STOCK", total, reference);
+    byte[] changed =
+        (header
+                + first
+                + sku(morphine)
+                + ",MOR-9,"
+                + expiry
+                + ",1,3000\r\n"
+                + sku(amoxicillin)
+                + ",AMX-9,"
+                + expiry
+                + ",10,0\r\n")
+            .getBytes(StandardCharsets.UTF_8);
+    Response otherCheck = manager.upload(base + "/check", "stock.csv", changed).expect(200);
+    assertThat(otherCheck.string("$.data.approvals[0].reference"))
+        .startsWith(
+            "Opening stock: Paracetamol 500mg (" + sku(paracetamol) + ") PCM-9 × 1 and 2 more #")
+        .isNotEqualTo(reference);
+    assertThat(otherCheck.read("$.data.approvals[0].amount", Double.class)).isLessThan(total);
+    Response other = manager.upload(base, "stock.csv", changed, "X-Approval", token).expect(200);
+    assertThat(other.read("$.data.saved", Boolean.class)).isFalse();
+    assertThat(other.json().<List<String>>read("$.data.problems[*].reason"))
+        .containsExactly("approval_invalid");
+    assertThat(onHand(manager, morphine)).isZero();
+
+    // It covers its own file: every row saved.
+    Response saved = manager.upload(base, "stock.csv", file, "X-Approval", token).expect(200);
+    assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
+    assertThat(onHand(manager, morphine)).isEqualTo(1_000);
+    assertThat(onHand(manager, paracetamol)).isEqualTo(11);
+    assertThat(onHand(manager, amoxicillin)).isEqualTo(14);
+  }
+
+  private String schedule(String product) {
+    return admin.get("/api/v1/products/" + product).expect(200).string("$.data.schedule");
   }
 
   /** The owner's approval, on the screen of {@code at}, of {@code action} for {@code reference}. */

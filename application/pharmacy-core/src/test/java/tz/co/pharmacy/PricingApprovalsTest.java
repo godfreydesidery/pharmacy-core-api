@@ -260,8 +260,11 @@ class PricingApprovalsTest extends IntegrationTest {
                 .<List<Object>>read("$.data.items"))
         .hasSize(1);
 
-    // The plan's name is the reference; 99.84% below Normal is covered by an approval of 100.
-    String token = approveFor(manager, "DEEP_PROMOTION", 100, "Clinics");
+    // The reference names the plan and the file's deep price (QA-IMP-2); 99.84% below Normal is
+    // covered by an approval of 100.
+    String reference = check.string("$.data.approvals[0].reference");
+    assertThat(reference).startsWith("Clinics: Insulin pen (" + sku + "): 100.00, 99.84% #");
+    String token = approveFor(manager, "DEEP_PROMOTION", 100, reference);
     Response saved = manager.upload(base, "prices.csv", deep, "X-Approval", token).expect(200);
     assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
 
@@ -293,8 +296,11 @@ class PricingApprovalsTest extends IntegrationTest {
     byte[] deep = ("Code,Min quantity,Price\n" + sku + ",1,100\n").getBytes(StandardCharsets.UTF_8);
 
     // The check and the import say which approval: DEEP_PROMOTION, 99.84% below Normal (60,000 to
-    // 100, rounded up), the plan's name, the branch the import is sent in; nobody else can approve
-    // for the owner here, but a manager is not the owner, so no self-approval.
+    // 100, rounded up), the plan's name with the file's deep price and a digest of the file's deep
+    // prices (QA-IMP-2), the branch the import is sent in; nobody else can approve for the owner
+    // here, but a manager is not the owner, so no self-approval.
+    String named = "Clinics: Insulin pen (" + sku + "): 100.00, 99.84% #";
+    String reference = null;
     for (Response report :
         List.of(
             manager.upload(base + "/check", "prices.csv", deep).expect(200),
@@ -306,22 +312,28 @@ class PricingApprovalsTest extends IntegrationTest {
       assertThat(report.json().<List<Object>>read("$.data.approvals")).hasSize(1);
       assertThat(report.string("$.data.approvals[0].action")).isEqualTo("DEEP_PROMOTION");
       assertThat(money(report, "$.data.approvals[0].amount")).isEqualTo(99.84);
-      assertThat(report.string("$.data.approvals[0].reference")).isEqualTo("Clinics");
+      assertThat(report.string("$.data.approvals[0].reference")).startsWith(named);
+      assertThat(report.json().<List<String>>read("$.data.approvals[0].items"))
+          .containsExactly("Insulin pen (" + sku + "): 100.00, 99.84%");
+      reference = reference == null ? report.string("$.data.approvals[0].reference") : reference;
+      assertThat(report.string("$.data.approvals[0].reference")).isEqualTo(reference);
       assertThat(report.string("$.data.approvals[0].branchUid")).isEqualTo(kariakoo);
       assertThat(report.read("$.data.approvals[0].selfApproval", Boolean.class)).isFalse();
     }
 
     // Approvals that do not match the import are refused, and nothing is saved.
     String otherReference = approveFor(manager, "DEEP_PROMOTION", 100, "Wholesale");
-    String smaller = approveFor(manager, "DEEP_PROMOTION", 50, "Clinics");
-    String otherBranch = approveFor(manager.in(tenantUid, null), "DEEP_PROMOTION", 100, "Clinics");
-    for (String wrong : List.of(otherReference, smaller, otherBranch)) {
+    // The plan's name alone, as a single save of the plan is named, does not cover a file.
+    String planOnly = approveFor(manager, "DEEP_PROMOTION", 100, "Clinics");
+    String smaller = approveFor(manager, "DEEP_PROMOTION", 50, reference);
+    String otherBranch = approveFor(manager.in(tenantUid, null), "DEEP_PROMOTION", 100, reference);
+    for (String wrong : List.of(otherReference, planOnly, smaller, otherBranch)) {
       Response refused = manager.upload(base, "prices.csv", deep, "X-Approval", wrong).expect(200);
       assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
       assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
           .containsExactly("approval_invalid");
       // It still names the approval to ask for.
-      assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo("Clinics");
+      assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo(reference);
     }
     assertThat(
             admin
@@ -650,8 +662,23 @@ class PricingApprovalsTest extends IntegrationTest {
     assertThat(refused.string("$.data.problems[0].reason")).isEqualTo("approval_required");
     assertThat(refused.string("$.data.problems[0].approval.action")).isEqualTo("DEEP_PROMOTION");
     assertThat(money(refused, "$.data.problems[0].approval.amount")).isEqualTo(100.0);
-    assertThat(refused.string("$.data.problems[0].approval.reference")).isEqualTo(reference);
-    assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo(reference);
+    // The deepest medicine's reference, bound to the file's changes by a digest (QA-IMP-2).
+    String bound = refused.string("$.data.problems[0].approval.reference");
+    assertThat(bound).startsWith(reference + " #");
+    assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo(bound);
+    assertThat(refused.json().<List<String>>read("$.data.approvals[0].items"))
+        .containsExactly(reference + ", 100.00%");
+    assertThat(refused.read("$.data.approvals[0].itemCount", Integer.class)).isEqualTo(1);
+    // The reference a single save of the medicine names does not cover the file.
+    Response unbound =
+        tenantWide.upload(
+            "/api/v1/products/import",
+            "products.csv",
+            file,
+            "X-Approval",
+            approveFor(tenantWide, "DEEP_PROMOTION", 100, reference));
+    assertThat(unbound.expect(200).read("$.data.saved", Boolean.class)).isFalse();
+    assertThat(unbound.string("$.data.problems[0].reason")).isEqualTo("approval_invalid");
     assertThat(
             admin
                 .get("/api/v1/products/" + insulin)
@@ -659,7 +686,7 @@ class PricingApprovalsTest extends IntegrationTest {
                 .read("$.data.sellingPrice", Double.class))
         .isEqualTo(1.0);
 
-    String token = approveFor(tenantWide, "DEEP_PROMOTION", 100, reference);
+    String token = approveFor(tenantWide, "DEEP_PROMOTION", 100, bound);
     Response saved =
         tenantWide.upload("/api/v1/products/import", "products.csv", file, "X-Approval", token);
     assertThat(saved.expect(200).read("$.data.saved", Boolean.class)).isTrue();

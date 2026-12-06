@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tz.co.pharmacy.modules.tenancy.ports.inbound.Entitlements;
+import tz.co.pharmacy.platform.approval.ApprovalContext;
 import tz.co.pharmacy.platform.kernel.ExecutionContext;
 import tz.co.pharmacy.platform.kernel.Refusal;
 
@@ -25,10 +26,12 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  *       rolled back; an import saves every row in one transaction, or none when one is refused.
  * </ol>
  *
- * <p>A row a manager must approve is refused like any other ({@code approval_required}), and its
- * problem names the approval ({@link ImportApproval}); the report gathers them, one per action
- * ({@link ImportReport#approvals()}). The import sent again with them as {@code X-Approval}
- * consumes each in its one transaction, so a refused or rolled-back import leaves them unused.
+ * <p>What a manager must approve is a problem like any other ({@code approval_required}), naming
+ * the approval ({@link ImportApproval}); the services approve an import's changes for the whole
+ * file, at its end (QA-IMP-2), and the check lists every approval the import will need ({@link
+ * ImportReport#approvals()}). The import sent again with them as {@code X-Approval} consumes each
+ * in its one transaction, so a refused or rolled-back import leaves them unused; an approval that
+ * does not cover exactly what the file does is refused ({@code approval_invalid}, nothing saved).
  */
 @Component
 class ImportEngine {
@@ -205,6 +208,11 @@ class ImportEngine {
    * Tries the rows against the rules without keeping anything: in order, in a transaction that is
    * always rolled back. A refused row is noted and the trial goes on from the next row in a fresh
    * transaction, so a file with many problems takes one transaction per problem, not per row.
+   *
+   * <p>QA-IMP-2: the trial collects the approvals it needs instead of stopping at the first ({@link
+   * ApprovalContext#collecting}), so the report names every approval the import will ask for, each
+   * with exactly the amount and reference the import asks: on the row that needs it, or on the file
+   * (row null) for those approved for the whole file.
    */
   private <P> void trial(
       Importer.Batch<P> batch,
@@ -212,6 +220,22 @@ class ImportEngine {
       Map<String, ImportColumn> columns,
       boolean swahili,
       List<ImportProblem> problems) {
+    List<Refusal> needed = new ArrayList<>();
+    ApprovalContext.collecting(
+        needed,
+        () -> {
+          tryRows(batch, planned, columns, swahili, problems, needed);
+          return null;
+        });
+  }
+
+  private <P> void tryRows(
+      Importer.Batch<P> batch,
+      List<Planned<P>> planned,
+      Map<String, ImportColumn> columns,
+      boolean swahili,
+      List<ImportProblem> problems,
+      List<Refusal> needed) {
     int from = 0;
     while (from < planned.size()) {
       int start = from;
@@ -222,19 +246,26 @@ class ImportEngine {
               status.setRollbackOnly();
               for (int i = start; i < planned.size(); i++) {
                 Planned<P> p = planned.get(i);
+                int seen = needed.size();
                 try {
                   batch.save(p.plan());
                 } catch (RuntimeException refused) {
+                  approvals(needed, seen, p.row(), columns, swahili, problems);
                   problems.add(problem(p.row(), refused, columns, swahili));
                   stoppedAt[0] = i;
                   return;
                 }
+                approvals(needed, seen, p.row(), columns, swahili, problems);
               }
+              int seen = needed.size();
               try {
                 batch.finish();
               } catch (RuntimeException refused) {
+                approvals(needed, seen, null, columns, swahili, problems);
                 problems.add(problem(null, refused, columns, swahili));
+                return;
               }
+              approvals(needed, seen, null, columns, swahili, problems);
             });
       } catch (RuntimeException failure) {
         // The rollback itself failed; report it on the file and stop trying.
@@ -243,6 +274,19 @@ class ImportEngine {
         return;
       }
       from = stoppedAt[0] < 0 ? planned.size() : stoppedAt[0] + 1;
+    }
+  }
+
+  /** The approvals collected since {@code seen}, as approval_required problems on {@code row}. */
+  private static void approvals(
+      List<Refusal> needed,
+      int seen,
+      Integer row,
+      Map<String, ImportColumn> columns,
+      boolean swahili,
+      List<ImportProblem> problems) {
+    for (Refusal refusal : needed.subList(seen, needed.size())) {
+      problems.add(problem(row, refusal, columns, swahili));
     }
   }
 

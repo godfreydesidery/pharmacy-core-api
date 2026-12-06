@@ -17,6 +17,7 @@ import tz.co.pharmacy.modules.catalogue.persistence.BranchPriceRepository;
 import tz.co.pharmacy.modules.catalogue.persistence.PriceListItemRepository;
 import tz.co.pharmacy.modules.catalogue.ports.outbound.PricingSettings;
 import tz.co.pharmacy.platform.approval.ApprovalActions;
+import tz.co.pharmacy.platform.approval.ApprovalReference;
 import tz.co.pharmacy.platform.approval.Approvals;
 import tz.co.pharmacy.platform.kernel.Amounts;
 
@@ -35,7 +36,9 @@ import tz.co.pharmacy.platform.kernel.Amounts;
  * new Normal (rounded up to the cent, as {@link #below}); its reference names the medicine (name
  * and code) and its new Normal price, so an approval for one change cannot be used for another.
  * When one save raises several medicines (a bulk update, an import), the reference is the deepest
- * one's (ties: the smallest code), followed by "and N more", and the amount the deepest percent.
+ * one's (ties: the smallest code), followed by "and N more", and the amount the deepest percent. An
+ * import's reference also ends with a digest of every change it covers, and its 403 lists them
+ * (QA-IMP-2), so an approval for one file never approves another.
  */
 @Component
 @RequiredArgsConstructor
@@ -64,7 +67,18 @@ class DeepPrices {
     }
   }
 
-  private boolean deep(BigDecimal percent) {
+  /**
+   * {@link #require(BigDecimal, String)} for a price that stands for several (an import's deep
+   * prices, QA-IMP-2): the 403 lists them ({@code items}).
+   */
+  void require(BigDecimal percent, String reference, List<String> items) {
+    if (deep(percent)) {
+      approvals.require(ApprovalActions.DEEP_PROMOTION, percent, reference, items);
+    }
+  }
+
+  /** Whether {@code percent} below Normal is more than the pharmacy's maximum discount. */
+  boolean deep(BigDecimal percent) {
     BigDecimal max = settings.maxDiscountPercent();
     return percent != null && max != null && percent.compareTo(max) > 0;
   }
@@ -131,7 +145,7 @@ class DeepPrices {
 
   private void approveCollected(Pending pending) {
     List<NormalChange> collected = List.copyOf(pending.changes);
-    requireFor(deepened(collected));
+    requireFor(deepened(collected), true);
     pending.changes.removeAll(collected);
   }
 
@@ -181,21 +195,50 @@ class DeepPrices {
    * change's (and how many more). None when empty.
    */
   void requireFor(List<Deepened> deepened) {
+    requireFor(deepened, false);
+  }
+
+  /**
+   * {@link #requireFor(List)}; {@code bound} (an import's changes, QA-IMP-2): the reference also
+   * ends with a digest of every change it covers (code, new Normal, percent), so an approval for
+   * one file never approves another, and the 403 lists the changes ({@code items}).
+   */
+  private void requireFor(List<Deepened> deepened, boolean bound) {
     if (deepened.isEmpty()) {
       return;
     }
-    Deepened deepest =
-        deepened.stream()
-            .max(
-                Comparator.comparing(Deepened::percent)
-                    .thenComparing(
-                        d -> d.change().sku() == null ? "" : d.change().sku(),
-                        Comparator.reverseOrder()))
-            .orElseThrow();
-    String reference =
-        reference(deepest.change())
-            + (deepened.size() > 1 ? " and " + (deepened.size() - 1) + " more" : "");
-    approvals.require(ApprovalActions.DEEP_PROMOTION, deepest.percent(), reference);
+    Comparator<Deepened> deepestFirst =
+        Comparator.comparing(Deepened::percent)
+            .reversed()
+            .thenComparing(d -> d.change().sku() == null ? "" : d.change().sku());
+    List<Deepened> ordered = deepened.stream().sorted(deepestFirst).toList();
+    Deepened deepest = ordered.getFirst();
+    if (!bound) {
+      String reference =
+          reference(deepest.change())
+              + (deepened.size() > 1 ? " and " + (deepened.size() - 1) + " more" : "");
+      approvals.require(ApprovalActions.DEEP_PROMOTION, deepest.percent(), reference);
+      return;
+    }
+    List<String> items =
+        ordered.stream()
+            .map(d -> reference(d.change()) + ", " + d.percent().toPlainString() + "%")
+            .toList();
+    List<String> content =
+        ordered.stream()
+            .map(
+                d ->
+                    d.change().sku()
+                        + "\t"
+                        + Amounts.money(d.change().after()).toPlainString()
+                        + "\t"
+                        + d.percent().toPlainString())
+            .toList();
+    approvals.require(
+        ApprovalActions.DEEP_PROMOTION,
+        deepest.percent(),
+        ApprovalReference.of("", reference(deepest.change()), ordered.size(), content),
+        items);
   }
 
   /**
