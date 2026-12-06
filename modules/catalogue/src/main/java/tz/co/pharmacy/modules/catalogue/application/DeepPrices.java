@@ -163,25 +163,43 @@ class DeepPrices {
 
   /**
    * FRD-8: a promotion deeper than the pharmacy's maximum discount needs a manager (DEEP_PROMOTION,
-   * amount its percent off). A 100% promotion keeps this rule.
+   * amount its percent off). A 100% promotion keeps this rule. {@code everyBranch}: one for every
+   * branch, approved only by someone who works at every branch (QA-APPR-3, api#149).
    */
-  void requirePromotion(BigDecimal percent, String reference) {
+  void requirePromotion(BigDecimal percent, String reference, boolean everyBranch) {
     if (deep(percent)) {
-      approvals.require(ApprovalActions.DEEP_PROMOTION, percent, reference);
+      require(ApprovalActions.DEEP_PROMOTION, percent, reference, null, everyBranch);
+    }
+  }
+
+  /**
+   * The approval: {@code everyBranch} (a price that applies at every branch) only from a manager
+   * who works at every branch, whatever branch the request named (QA-APPR-3, api#149).
+   */
+  private void require(
+      String action, BigDecimal amount, String reference, List<String> items, boolean everyBranch) {
+    if (everyBranch) {
+      approvals.requireAtEveryBranch(action, amount, reference, items);
+    } else {
+      approvals.require(action, amount, reference, items);
     }
   }
 
   /**
    * One price {@code percent} below Normal (see {@link #depth}): when it needs a manager ({@link
    * #needs}), the DEEP_PRICE approval, {@code percent} its amount, {@code reference} (cut to {@link
-   * ApprovalReference#MAX}) naming the medicine and the price. Null needs none.
+   * ApprovalReference#MAX}) naming the medicine and the price. Null needs none. {@code
+   * everyBranch}: a plan price, approved only by someone who works at every branch (QA-APPR-3,
+   * api#149); a branch price keeps the branch's approvers.
    */
-  void requireOne(BigDecimal percent, String reference) {
+  void requireOne(BigDecimal percent, String reference, boolean everyBranch) {
     if (needs(percent)) {
-      approvals.require(
+      require(
           ApprovalActions.DEEP_PRICE,
           percent,
-          ApprovalReference.fit(reference, ApprovalReference.MAX));
+          ApprovalReference.fit(reference, ApprovalReference.MAX),
+          null,
+          everyBranch);
     }
   }
 
@@ -267,10 +285,11 @@ class DeepPrices {
     boolean rule = needs(rulePercent);
     if (needed.isEmpty()) {
       if (rule) {
-        approvals.require(
+        approvals.requireAtEveryBranch(
             ApprovalActions.DEEP_PRICE,
             rulePercent,
-            head + "rule, " + rulePercent.toPlainString() + "% below Normal");
+            head + "rule, " + rulePercent.toPlainString() + "% below Normal",
+            null);
       }
       return;
     }
@@ -282,7 +301,7 @@ class DeepPrices {
       shown.add("Rule: " + rulePercent.toPlainString() + "% below Normal");
       content.add("RULE\t" + rulePercent.toPlainString());
     }
-    approvals.require(
+    approvals.requireAtEveryBranch(
         ApprovalActions.DEEP_PRICE, deepest, ApprovalReference.of(head, shown, content), shown);
   }
 
@@ -451,10 +470,11 @@ class DeepPrices {
       String reference =
           reference(deepest.change())
               + (deepened.size() > 1 ? " and " + (deepened.size() - 1) + " more" : "");
-      approvals.require(
+      approvals.requireAtEveryBranch(
           ApprovalActions.DEEP_PRICE,
           deepest.percent(),
-          ApprovalReference.fit(reference, ApprovalReference.MAX));
+          ApprovalReference.fit(reference, ApprovalReference.MAX),
+          null);
       return;
     }
     List<String> items =
@@ -471,7 +491,7 @@ class DeepPrices {
                         + "\t"
                         + d.percent().toPlainString())
             .toList();
-    approvals.require(
+    approvals.requireAtEveryBranch(
         ApprovalActions.DEEP_PRICE,
         deepest.percent(),
         ApprovalReference.of("", reference(deepest.change()), ordered.size(), content),

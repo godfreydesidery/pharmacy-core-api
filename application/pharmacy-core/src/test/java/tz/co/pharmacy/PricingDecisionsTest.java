@@ -392,6 +392,56 @@ class PricingDecisionsTest extends IntegrationTest {
         .expect(201);
   }
 
+  @Test
+  @DisplayName(
+      "QA-APPR-3 (api#149): a tenant-wide deep price asked with a branch header is not approved by"
+          + " a manager of that branch alone (all_branches_required at the save, approval unspent);"
+          + " a branch price there still is")
+  void tenantWidePriceWithABranchHeaderNeedsEveryBranch() {
+    Api atArusha =
+        anonymous.as(anonymous.signIn(managerLogin, STAFF_PASSWORD)).in(tenantUid, arusha);
+
+    // A pricing-plan cell (every branch), asked at Arusha.
+    String plan =
+        admin
+            .post("/api/v1/price-lists", "{\"name\":\"Clinics\",\"customerType\":\"WHOLESALE\"}")
+            .expect(201)
+            .string("$.data.uid");
+    String cell = "/api/v1/pricing-plans/" + plan + "/prices/" + insulin;
+    Response asked = atArusha.put(cell, "{\"price\":30000}");
+    assertThat(asked.expect(403).string("$.reason")).isEqualTo("approval_required");
+    String arushaToken = approveAs(atArusha, asked, arushaLogin);
+    Response refused = atArusha.put(cell, "{\"price\":30000}", "X-Approval", arushaToken);
+    assertThat(refused.expect(403).string("$.reason")).isEqualTo("all_branches_required");
+    assertThat(refused.string("$.action")).isEqualTo("DEEP_PRICE");
+    // The owner's approval (every branch) saves it.
+    atArusha.put(cell, "{\"price\":30000}", "X-Approval", approveFor(atArusha, asked)).expect(200);
+
+    // A Normal Sale cut, asked at Arusha.
+    String ors = product("ORS sachet", 500, 200);
+    String normal = "/api/v1/pricing-plans/normal/prices/" + ors;
+    Response cut = atArusha.put(normal, "{\"price\":300}");
+    assertThat(cut.expect(403).string("$.reason")).isEqualTo("approval_required");
+    Response cutRefused =
+        atArusha.put(
+            normal, "{\"price\":300}", "X-Approval", approveAs(atArusha, cut, arushaLogin));
+    assertThat(cutRefused.expect(403).string("$.reason")).isEqualTo("all_branches_required");
+    assertThat(normalOf(ors)).isEqualTo(500.0);
+
+    // A branch price at Arusha keeps its branch's approvers: the Arusha manager approves it.
+    String branchPrice =
+        "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":30000}".formatted(insulin, arusha);
+    Response deepThere = atArusha.put("/api/v1/branch-prices", branchPrice);
+    assertThat(deepThere.expect(403).string("$.reason")).isEqualTo("approval_required");
+    atArusha
+        .put(
+            "/api/v1/branch-prices",
+            branchPrice,
+            "X-Approval",
+            approveAs(atArusha, deepThere, arushaLogin))
+        .expect(200);
+  }
+
   // ------------------------------------------------------------------ price 0 and below cost
 
   @Test

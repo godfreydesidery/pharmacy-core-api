@@ -293,7 +293,11 @@ class VouchersImpl implements Vouchers {
     voucher.spend(Amounts.money(amount));
   }
 
-  /** Puts {@code amount} back on the voucher named by {@code code}: a refund of a sale it paid. */
+  /**
+   * Puts {@code amount} back on the voucher named by {@code code}: a refund of a sale it paid. A
+   * voucher since lost and reissued is credited through its replacement, the one the customer now
+   * holds (QA-SALES-7, api#148), following the chain if that one was reissued too.
+   */
   @Transactional
   void creditBack(String code, BigDecimal amount) {
     Voucher voucher =
@@ -303,6 +307,17 @@ class VouchersImpl implements Vouchers {
                 () ->
                     Refusal.invalid(
                         "voucher_not_found", "No voucher " + code + ".", "refundMethod"));
+    // A chain is a few links at most; the bound only guards against a loop in bad data.
+    for (int hops = 0; voucher.getReplacedByVoucherUid() != null && hops < 100; hops++) {
+      UUID next = voucher.getReplacedByVoucherUid();
+      voucher =
+          vouchers
+              .lockByUid(next)
+              .orElseThrow(
+                  () ->
+                      Refusal.invalid(
+                          "voucher_not_found", "No voucher " + code + ".", "refundMethod"));
+    }
     voucher.refunded(Amounts.money(amount));
   }
 

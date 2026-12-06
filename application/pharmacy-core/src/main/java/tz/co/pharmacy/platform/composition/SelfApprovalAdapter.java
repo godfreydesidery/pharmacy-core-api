@@ -28,4 +28,9 @@ class SelfApprovalAdapter implements SelfApproval {
         .selfApprovalAllowed(
             tz.co.pharmacy.platform.approval.ApprovalActions.needsAllBranches(action));
   }
+
+  @Override
+  public boolean worksAtEveryBranch(java.util.UUID approver) {
+    return approvers.getObject().worksAtEveryBranch(approver);
+  }
 }

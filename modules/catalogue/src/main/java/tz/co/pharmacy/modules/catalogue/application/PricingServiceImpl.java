@@ -316,7 +316,8 @@ class PricingServiceImpl implements PricingService {
                 + at
                 + ": "
                 + new DeepPrices.Priced(product.getName(), product.getSku(), 1, price, percent)
-                    .shown());
+                    .shown(),
+            false);
       }
     }
     if (existing.isEmpty() || price.compareTo(existing.get().getPrice()) != 0) {
@@ -392,7 +393,9 @@ class PricingServiceImpl implements PricingService {
             : promotions
                 .findByUid(uid)
                 .orElseThrow(() -> Refusal.notFound("promotion_not_found", "No such promotion."));
-    if (c.branchUid() == null || (uid != null && promotion.getBranchUid() == null)) {
+    boolean everyBranch =
+        c.branchUid() == null || (uid != null && promotion.getBranchUid() == null);
+    if (everyBranch) {
       // #123: one for every branch is created, changed or switched on only by someone who works
       // at every branch.
       tz.co.pharmacy.platform.kernel.AllBranches.require(
@@ -401,7 +404,7 @@ class PricingServiceImpl implements PricingService {
     boolean active = c.active() == null || c.active();
     if (active) {
       // FRD-8: a promotion deeper than the till's maximum discount is a manager's decision.
-      deep.requirePromotion(percent, name);
+      deep.requirePromotion(percent, name, everyBranch);
     }
     promotion.change(
         name, percent, c.productUid(), c.categoryUid(), c.branchUid(), from, to, active);
@@ -947,7 +950,8 @@ class PricingServiceImpl implements PricingService {
               tz.co.pharmacy.platform.approval.ApprovalReference.fit(list.getName(), 60)
                   + ": "
                   + new DeepPrices.Priced(product.getName(), product.getSku(), min, price, percent)
-                      .shown());
+                      .shown(),
+              true);
         }
       }
       if (price != null && (before == null || price.compareTo(before) != 0)) {

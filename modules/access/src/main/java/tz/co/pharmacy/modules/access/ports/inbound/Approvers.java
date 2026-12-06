@@ -62,4 +62,13 @@ public interface Approvers {
   default boolean selfApprovalAllowed(boolean allBranches) {
     return selfApprovalAllowed();
   }
+
+  /**
+   * Whether {@code userUid} is an active member of this pharmacy who works at every branch: who may
+   * approve a price that applies at every branch, whatever branch the request named (QA-APPR-3,
+   * api#149). False when unknown.
+   */
+  default boolean worksAtEveryBranch(UUID userUid) {
+    return false;
+  }
 }

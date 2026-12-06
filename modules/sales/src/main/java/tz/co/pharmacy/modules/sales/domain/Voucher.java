@@ -97,9 +97,13 @@ public class Voucher extends TenantEntity {
     return voucher;
   }
 
-  /** Voided because it was lost, and reissued as {@code replacement}. */
+  /**
+   * Voided because it was lost, and reissued as {@code replacement}: its balance moved to the
+   * replacement, so none is left here (QA-SALES-7, api#148: shown once, not on both).
+   */
   public void replacedBy(Voucher replacement) {
     this.status = "VOID";
     this.replacedByVoucherUid = replacement.getUid();
+    this.balance = Amounts.money(BigDecimal.ZERO);
   }
 }

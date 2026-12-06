@@ -19,4 +19,13 @@ public interface SelfApproval {
   default boolean allowed(String action) {
     return allowed();
   }
+
+  /**
+   * Whether {@code approver} works at every branch of this pharmacy: an approval of a price that
+   * applies at every branch is used only then, whatever branch the request named (QA-APPR-3,
+   * api#149). False when unknown.
+   */
+  default boolean worksAtEveryBranch(java.util.UUID approver) {
+    return false;
+  }
 }

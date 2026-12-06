@@ -201,6 +201,19 @@ class ApproversImpl implements Approvers {
     return selfApprovalAllowedHere(allBranches);
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public boolean worksAtEveryBranch(UUID userUid) {
+    UUID tenant = TenantContext.tenantUid().orElse(null);
+    return tenant != null
+        && userUid != null
+        && memberships
+            .findByUserUidAndTenantUid(userUid, tenant)
+            .filter(Membership::isActive)
+            .filter(Membership::isAllBranches)
+            .isPresent();
+  }
+
   private boolean selfApprovalAllowedHere(boolean allBranches) {
     UUID tenant = TenantContext.tenantUid().orElse(null);
     if (tenant == null || ExecutionContext.current().isEmpty() || ExecutionContext.rootAdmin()) {

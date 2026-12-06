@@ -539,6 +539,65 @@ class VoucherCodesTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "QA-SALES-7 (api#148): a return of a sale paid by a since reissued voucher refunds onto the"
+          + " voucher the customer now holds; the old one stays void at 0 and 2300 agrees")
+  void refundFollowsTheReissue() {
+    String old =
+        manager
+            .post("/api/v1/vouchers", "{\"code\":\"%s\",\"value\":5000}".formatted(CODE))
+            .expect(201)
+            .string("$.data.uid");
+    Response sold =
+        sell(cashier, 3, "{\"method\":\"VOUCHER\",\"amount\":3000,\"reference\":\"%s\"}", CODE)
+            .expect(201);
+    String sale = sold.string("$.data.uid");
+    String line = sold.string("$.data.lines[0].uid");
+
+    String first =
+        manager
+            .post("/api/v1/vouchers/" + old + "/reissue", "{\"reason\":\"Lost\"}")
+            .expect(201)
+            .string("$.data.uid");
+    // The balance moved: shown on the new voucher only.
+    assertThat(balanceOf(old)).isEqualTo(0.0);
+    assertThat(balanceOf(first)).isEqualTo(2_000.0);
+
+    String returnOne =
+        """
+        {"reason":"Changed mind","lines":[{"saleLineUid":"%s","quantity":1}]}
+        """
+            .formatted(line);
+    manager.post("/api/v1/sales/" + sale + "/returns", returnOne).expect(201);
+    assertThat(balanceOf(first)).isEqualTo(3_000.0);
+    assertThat(balanceOf(old)).isEqualTo(0.0);
+
+    // Lost again: the next refund follows the chain to the newest voucher.
+    String second =
+        manager
+            .post("/api/v1/vouchers/" + first + "/reissue", "{\"reason\":\"Lost again\"}")
+            .expect(201)
+            .string("$.data.uid");
+    manager.post("/api/v1/sales/" + sale + "/returns", returnOne).expect(201);
+    assertThat(balanceOf(second)).isEqualTo(4_000.0);
+    assertThat(balanceOf(first)).isEqualTo(0.0);
+    assertThat(balanceOf(old)).isEqualTo(0.0);
+
+    // The liability the books hold is the one active voucher's balance.
+    eventually(() -> ledger("2300") == 4_000.0);
+  }
+
+  private double balanceOf(String voucher) {
+    List<Object> balance =
+        manager
+            .get("/api/v1/vouchers?limit=50")
+            .expect(200)
+            .json()
+            .read("$.data.items[?(@.uid == '%s')].balance".formatted(voucher));
+    return Double.parseDouble(balance.getFirst().toString());
+  }
+
+  @Test
   @DisplayName("owner: reissuing a voucher above the approval limit needs a manager")
   void reissueAboveTheLimitNeedsApproval() {
     String body = "{\"code\":\"%s\",\"value\":60000,\"holderName\":\"Asha\"}".formatted(CODE);
