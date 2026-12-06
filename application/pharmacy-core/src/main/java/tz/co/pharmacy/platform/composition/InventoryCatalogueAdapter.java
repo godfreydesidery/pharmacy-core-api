@@ -39,6 +39,11 @@ class InventoryCatalogueAdapter implements ProductCatalogue {
   }
 
   @Override
+  public java.math.BigDecimal highestNormalPrice(UUID productUid, java.time.Duration within) {
+    return catalogueService.highestNormalPrice(productUid, within);
+  }
+
+  @Override
   public String schedule(UUID productUid) {
     return catalogueService
         .product(productUid)
