@@ -518,6 +518,31 @@ final class TemplateCatalog {
                 "• 10:12 Return SRN-HQ-000004 12000.00 (amina@afya.co.tz)\n"
                     + "• 10:11 Approved refund 12000.00 (Juma)",
             "link", "/admin/audit"));
+    define(
+        TemplateKeys.FX_RATE_HELD,
+        new Default(
+            "Exchange rate held: {{pair}}",
+            "The automatic exchange-rate refresh brought {{pair}} {{rate}}, {{changePercent}}% away"
+                + " from the rate in use, {{previousRate}}. It is held, not used: the till keeps"
+                + " {{previousRate}} until a manager accepts or rejects the new rate under Finance →"
+                + " Exchange rates.",
+            "{{pair}} {{rate}} from the rate provider is {{changePercent}}% from the rate in use"
+                + " ({{previousRate}}) and is held. Accept or reject it under Exchange rates."),
+        new Default(
+            "Kiwango cha ubadilishaji kimezuiwa: {{pair}}",
+            "Usasishaji wa kiotomatiki wa viwango vya ubadilishaji umeleta {{pair}} {{rate}}, tofauti"
+                + " ya {{changePercent}}% na kiwango kinachotumika, {{previousRate}}. Kimezuiwa,"
+                + " hakitumiki: mauzo yanaendelea na {{previousRate}} hadi meneja akikubali au"
+                + " akikatae kiwango kipya kwenye Fedha → Viwango vya ubadilishaji.",
+            "{{pair}} {{rate}} kutoka kwa mtoa viwango kina tofauti ya {{changePercent}}% na"
+                + " kinachotumika ({{previousRate}}) na kimezuiwa. Kikubali au kikatae kwenye"
+                + " Viwango vya ubadilishaji."),
+        Map.of(
+            "pair", "USD/TZS",
+            "rate", "3400",
+            "previousRate", "2650",
+            "changePercent", "28.31",
+            "link", "/finance/exchange-rates"));
   }
 
   private TemplateCatalog() {}

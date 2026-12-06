@@ -9,23 +9,30 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tz.co.pharmacy.modules.fx.domain.ExchangeRate;
+import tz.co.pharmacy.modules.fx.domain.PendingRate;
+import tz.co.pharmacy.modules.fx.events.ExchangeRateHeld;
 import tz.co.pharmacy.modules.fx.persistence.ExchangeRateRepository;
+import tz.co.pharmacy.modules.fx.persistence.PendingRateRepository;
 import tz.co.pharmacy.modules.fx.ports.inbound.Currencies;
 import tz.co.pharmacy.modules.fx.ports.inbound.CurrencyView;
 import tz.co.pharmacy.modules.fx.ports.inbound.ExchangeRates;
 import tz.co.pharmacy.modules.fx.ports.inbound.LatestRateView;
+import tz.co.pharmacy.modules.fx.ports.inbound.PendingRateView;
 import tz.co.pharmacy.modules.fx.ports.inbound.RateCommand;
 import tz.co.pharmacy.modules.fx.ports.inbound.RateView;
 import tz.co.pharmacy.modules.fx.ports.outbound.FxTenant;
 import tz.co.pharmacy.modules.fx.ports.outbound.RateProvider;
 import tz.co.pharmacy.platform.approval.ApprovalActions;
 import tz.co.pharmacy.platform.approval.Approvals;
+import tz.co.pharmacy.platform.bus.DomainEventPublisher;
 import tz.co.pharmacy.platform.kernel.Checks;
+import tz.co.pharmacy.platform.kernel.ExecutionContext;
 import tz.co.pharmacy.platform.kernel.Page;
 import tz.co.pharmacy.platform.kernel.PageQuery;
 import tz.co.pharmacy.platform.kernel.Refusal;
@@ -43,6 +50,8 @@ class ExchangeRatesImpl implements ExchangeRates {
   static final String MANUAL = "MANUAL";
 
   private final ExchangeRateRepository rates;
+  private final PendingRateRepository pendings;
+  private final DomainEventPublisher events;
   private final Currencies currencies;
   private final FxTenant tenant;
   private final RateProvider provider;
@@ -54,6 +63,8 @@ class ExchangeRatesImpl implements ExchangeRates {
 
   ExchangeRatesImpl(
       ExchangeRateRepository rates,
+      PendingRateRepository pendings,
+      DomainEventPublisher events,
       Currencies currencies,
       FxTenant tenant,
       RateProvider provider,
@@ -62,6 +73,8 @@ class ExchangeRatesImpl implements ExchangeRates {
       Approvals approvals,
       AuditLog audit,
       @Value("${pharmacy.fx.max-rate-change-percent:20}") BigDecimal maxChangePercent) {
+    this.pendings = pendings;
+    this.events = events;
     this.approvals = approvals;
     this.audit = audit;
     this.maxChangePercent = maxChangePercent;
@@ -207,9 +220,31 @@ class ExchangeRatesImpl implements ExchangeRates {
           saved.getUid(),
           Map.of("rate", previous.get().stripTrailingZeros().toPlainString()),
           details);
+      clearSettledByManual(base, quote);
       return view(saved);
     }
-    return view(save(base, quote, normalised, on, MANUAL));
+    ExchangeRate saved = save(base, quote, normalised, on, MANUAL);
+    clearSettledByManual(base, quote);
+    return view(saved);
+  }
+
+  /**
+   * A manual rate may make the pair's held rate moot: when the rate now in use is within the
+   * allowed change of it, the held rate is cleared, as a refresh within the limit would.
+   */
+  private void clearSettledByManual(String base, String quote) {
+    LocalDate today = calendar.today();
+    for (List<String> pair : List.of(List.of(base, quote), List.of(quote, base))) {
+      pendings
+          .findFirstByBaseAndQuoteAndStatus(pair.get(0), pair.get(1), PendingRate.PENDING)
+          .ifPresent(
+              held ->
+                  previous(held.getBase(), held.getQuote(), today)
+                      .filter(
+                          inUse ->
+                              changePercent(inUse, held.getRate()).compareTo(maxChangePercent) <= 0)
+                      .ifPresent(inUse -> clear(held, inUse, MANUAL)));
+    }
   }
 
   /** The rate in force for the pair on {@code on} (direct or inverse), or empty when none. */
@@ -252,18 +287,197 @@ class ExchangeRatesImpl implements ExchangeRates {
       // Stored as foreign → base: base units per 1 foreign unit, the way documents quote it.
       BigDecimal rate = Conversion.invert(perBase);
       Optional<BigDecimal> previous = previous(quote, base, today);
-      if (previous.isPresent()
-          && changePercent(previous.get(), rate).compareTo(maxChangePercent) > 0) {
-        // QA-FX-1: a provider's rate far from the last one is not used; a manager records the
-        // rate by hand (with an approval) if the market really moved that far.
-        log.warn(
-            "Exchange rate {}/{} from {} skipped: {} is more than {}% from the last rate {}",
-            quote, base, provider.name(), rate, maxChangePercent, previous.get());
-        continue;
+      Optional<PendingRate> held =
+          pendings.findFirstByBaseAndQuoteAndStatus(quote, base, PendingRate.PENDING);
+      if (previous.isPresent()) {
+        BigDecimal change = changePercent(previous.get(), rate);
+        if (change.compareTo(maxChangePercent) > 0) {
+          // Owner's decision of 6 Dec 2026: a provider's rate far from the rate in use is held,
+          // not used, until a manager accepts it; the old rate stays in use meanwhile.
+          hold(quote, base, rate, previous.get(), change, held.orElse(null), today);
+          continue;
+        }
       }
+      // Back within the limit of the rate in use: the held rate is moot.
+      held.ifPresent(pending -> clear(pending, rate, provider.name()));
       saved.add(view(save(quote, base, rate, today, provider.name())));
     }
     return saved;
+  }
+
+  /**
+   * Holds {@code rate} as the pair's pending rate, replacing a different one already held (the same
+   * rate again changes nothing), audits it and tells the managers.
+   */
+  private void hold(
+      String base,
+      String quote,
+      BigDecimal rate,
+      BigDecimal inUse,
+      BigDecimal change,
+      PendingRate held,
+      LocalDate today) {
+    BigDecimal replaced = null;
+    if (held != null) {
+      if (held.getRate().compareTo(rate) == 0) {
+        return;
+      }
+      replaced = held.getRate();
+      settle(held, PendingRate.REPLACED);
+      // Flushed first: one pending rate per pair (a partial unique index), and the new one is
+      // inserted below.
+      pendings.saveAndFlush(held);
+    }
+    PendingRate pending =
+        pendings.save(new PendingRate(base, quote, rate, inUse, change, provider.name(), today));
+    log.warn(
+        "Exchange rate {}/{} from {} held: {} is more than {}% from the rate in use {}",
+        base, quote, provider.name(), rate, maxChangePercent, inUse);
+    Map<String, Object> details = new java.util.LinkedHashMap<>();
+    details.put("pair", base + "/" + quote);
+    details.put("rate", plain(rate));
+    details.put("changePercent", change);
+    details.put("maxChangePercent", maxChangePercent);
+    details.put("source", provider.name());
+    if (replaced != null) {
+      details.put("replacedRate", plain(replaced));
+    }
+    audit.record(
+        "EXCHANGE_RATE_HELD",
+        "PendingRate",
+        pending.getUid(),
+        Map.of("rate", plain(inUse)),
+        details);
+    events.publish(
+        "fx.rate_held",
+        meta ->
+            new ExchangeRateHeld(
+                meta,
+                pending.getUid(),
+                base,
+                quote,
+                inUse.stripTrailingZeros(),
+                rate.stripTrailingZeros(),
+                change));
+  }
+
+  /** Clears a held rate that {@code rate} (from {@code by}) made moot, audited. */
+  private void clear(PendingRate held, BigDecimal rate, String by) {
+    settle(held, PendingRate.CLEARED);
+    Map<String, Object> details = new java.util.LinkedHashMap<>();
+    details.put("pair", held.getBase() + "/" + held.getQuote());
+    details.put("rate", plain(rate));
+    details.put("source", by);
+    audit.record(
+        "EXCHANGE_RATE_HOLD_CLEARED",
+        "PendingRate",
+        held.getUid(),
+        Map.of("pendingRate", plain(held.getRate())),
+        details);
+  }
+
+  private void settle(PendingRate held, String outcome) {
+    held.settle(
+        outcome,
+        clock.instant(),
+        ExecutionContext.actor().reference(),
+        ExecutionContext.actor().uid());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<PendingRateView> pending() {
+    return pendings.findByStatusOrderByCreatedAtDescIdDesc(PendingRate.PENDING).stream()
+        .map(this::view)
+        .toList();
+  }
+
+  @Override
+  @Transactional
+  public RateView accept(UUID pendingUid) {
+    PendingRate held = stillPending(pendingUid);
+    LocalDate today = calendar.today();
+    BigDecimal inUse =
+        previous(held.getBase(), held.getQuote(), today).orElse(held.getPreviousRate());
+    // Used from the day it is accepted: documents of the days it waited keep the old rate.
+    ExchangeRate saved =
+        save(held.getBase(), held.getQuote(), held.getRate(), today, held.getSource());
+    settle(held, PendingRate.ACCEPTED);
+    Map<String, Object> details = new java.util.LinkedHashMap<>();
+    details.put("pair", held.getBase() + "/" + held.getQuote());
+    details.put("rate", plain(held.getRate()));
+    details.put("changePercent", changePercent(inUse, held.getRate()));
+    details.put("source", held.getSource());
+    details.put("arrivedOn", held.getArrivedOn().toString());
+    details.put("effectiveOn", today.toString());
+    audit.record(
+        "EXCHANGE_RATE_ACCEPTED",
+        "PendingRate",
+        held.getUid(),
+        Map.of("rate", plain(inUse)),
+        details);
+    return view(saved);
+  }
+
+  @Override
+  @Transactional
+  public PendingRateView reject(UUID pendingUid) {
+    PendingRate held = stillPending(pendingUid);
+    settle(held, PendingRate.REJECTED);
+    Map<String, Object> details = new java.util.LinkedHashMap<>();
+    details.put("pair", held.getBase() + "/" + held.getQuote());
+    details.put("rate", plain(held.getRate()));
+    details.put("previousRate", plain(held.getPreviousRate()));
+    details.put("source", held.getSource());
+    audit.record(
+        "EXCHANGE_RATE_REJECTED",
+        "PendingRate",
+        held.getUid(),
+        Map.of("status", PendingRate.PENDING),
+        details);
+    return view(held);
+  }
+
+  /** The held rate, locked; 404 when there is none, 409 when it is no longer pending. */
+  private PendingRate stillPending(UUID pendingUid) {
+    Checks.required(pendingUid, "uid");
+    PendingRate held =
+        pendings
+            .findByUid(pendingUid)
+            .orElseThrow(
+                () ->
+                    Refusal.notFound(
+                        "pending_rate_not_found", "There is no such held exchange rate."));
+    if (!held.pending()) {
+      throw Refusal.conflict(
+              "pending_rate_settled",
+              "This held exchange rate was already "
+                  + held.getStatus().toLowerCase(java.util.Locale.ROOT)
+                  + ".")
+          .with("outcome", held.getStatus());
+    }
+    return held;
+  }
+
+  private static String plain(BigDecimal value) {
+    return value.stripTrailingZeros().toPlainString();
+  }
+
+  PendingRateView view(PendingRate row) {
+    return new PendingRateView(
+        row.getUid(),
+        row.getBase(),
+        row.getQuote(),
+        row.getRate().stripTrailingZeros(),
+        row.getPreviousRate().stripTrailingZeros(),
+        row.getChangePercent(),
+        maxChangePercent,
+        row.getSource(),
+        row.getArrivedOn(),
+        row.getCreatedAt(),
+        row.getStatus(),
+        row.getDecidedAt(),
+        row.getDecidedBy());
   }
 
   private Optional<ExchangeRate> find(String base, String quote, LocalDate on) {
