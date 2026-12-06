@@ -397,6 +397,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -418,6 +424,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -439,6 +451,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -460,6 +478,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -481,6 +505,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -502,6 +532,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -523,6 +559,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -544,6 +586,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -565,6 +613,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -586,6 +640,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -607,6 +667,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -628,6 +694,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -649,6 +721,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -670,6 +748,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -691,6 +775,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -712,6 +802,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -733,6 +829,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -754,6 +856,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -775,6 +883,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -796,6 +910,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -817,6 +937,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -838,6 +964,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -859,6 +991,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -880,6 +1018,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -901,6 +1045,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -922,6 +1072,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -943,6 +1099,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -964,6 +1126,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -985,6 +1153,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1006,6 +1180,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1027,6 +1207,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1048,6 +1234,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1069,6 +1261,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1090,6 +1288,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1111,6 +1315,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1132,6 +1342,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1153,6 +1369,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1174,6 +1396,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1195,6 +1423,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1216,6 +1450,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1237,6 +1477,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1261,6 +1507,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1285,6 +1537,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1309,6 +1567,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1333,6 +1597,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1357,6 +1627,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1381,6 +1657,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1405,6 +1687,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1429,6 +1717,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1453,6 +1747,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1477,6 +1777,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1501,6 +1807,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1525,6 +1837,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1549,6 +1867,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1573,6 +1897,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1597,6 +1927,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1621,6 +1957,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1645,6 +1987,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1669,6 +2017,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1693,6 +2047,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1717,6 +2077,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1741,6 +2107,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1765,6 +2137,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1789,6 +2167,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1813,6 +2197,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1837,6 +2227,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1861,6 +2257,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1885,6 +2287,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1909,6 +2317,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1933,6 +2347,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1957,6 +2377,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1981,6 +2407,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2005,6 +2437,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2029,6 +2467,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2053,6 +2497,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2077,6 +2527,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2101,6 +2557,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2125,6 +2587,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2149,6 +2617,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2173,6 +2647,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2197,6 +2677,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2221,6 +2707,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2245,6 +2737,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2269,6 +2767,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2293,6 +2797,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2317,6 +2827,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2341,6 +2857,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2365,6 +2887,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2389,6 +2917,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2413,6 +2947,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2434,6 +2974,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2459,6 +3005,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2484,6 +3036,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2505,6 +3063,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2526,6 +3090,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2547,6 +3117,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2566,6 +3142,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2587,6 +3169,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2608,6 +3196,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2629,6 +3223,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2650,6 +3250,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2671,6 +3277,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2692,6 +3304,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2713,6 +3331,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2734,6 +3358,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2755,6 +3385,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2776,6 +3412,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2797,6 +3439,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2818,6 +3466,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2839,6 +3493,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2860,6 +3520,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2881,6 +3547,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2902,6 +3574,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2923,6 +3601,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2944,6 +3628,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2965,6 +3655,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2986,6 +3682,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3007,6 +3709,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3028,6 +3736,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3049,6 +3763,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3070,6 +3790,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3091,6 +3817,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3112,6 +3844,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3133,6 +3871,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3154,6 +3898,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3175,6 +3925,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3196,6 +3952,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3217,6 +3979,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3238,6 +4006,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3259,6 +4033,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3280,6 +4060,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3301,6 +4087,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3322,6 +4114,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3343,6 +4141,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3364,6 +4168,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3385,6 +4195,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3406,6 +4222,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3427,6 +4249,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3448,6 +4276,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3469,6 +4303,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3490,6 +4330,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3511,6 +4357,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3532,6 +4384,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3553,6 +4411,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3574,6 +4438,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3595,6 +4465,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3616,6 +4492,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3637,6 +4519,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3658,6 +4546,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3679,6 +4573,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3700,6 +4600,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3721,6 +4627,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3742,6 +4654,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3763,6 +4681,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3784,6 +4708,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3805,6 +4735,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3826,6 +4762,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3847,6 +4789,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3868,6 +4816,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3889,6 +4843,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3910,6 +4870,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3931,6 +4897,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3952,6 +4924,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3973,6 +4951,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3994,6 +4978,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4015,6 +5005,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4036,6 +5032,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4057,6 +5059,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4078,6 +5086,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4099,6 +5113,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4120,6 +5140,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4141,6 +5167,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4162,6 +5194,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4183,6 +5221,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4204,6 +5248,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4225,6 +5275,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4246,6 +5302,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4267,6 +5329,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4288,6 +5356,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4309,6 +5383,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4330,6 +5410,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4351,6 +5437,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4372,6 +5464,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4393,6 +5491,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4414,6 +5518,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4435,6 +5545,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4456,6 +5572,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4477,6 +5599,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4498,6 +5626,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4519,6 +5653,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4540,6 +5680,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4561,6 +5707,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4582,6 +5734,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4603,6 +5761,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4624,6 +5788,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4645,6 +5815,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4666,6 +5842,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4687,6 +5869,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4708,6 +5896,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4729,6 +5923,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4750,6 +5950,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4769,6 +5975,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4790,6 +6002,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4811,6 +6029,12 @@
           "timestamp" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -10297,6 +11521,10 @@
           "belowCost" : {
             "type" : "boolean"
           },
+          "discountLayers" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "label" : {
             "type" : "string"
           },
@@ -14921,6 +16149,36 @@
           },
           "uid" : {
             "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Warning" : {
+        "properties" : {
+          "cost" : {
+            "type" : "number"
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "plan" : {
+            "type" : "string"
+          },
+          "price" : {
+            "type" : "number"
+          },
+          "product" : {
+            "type" : "string"
+          },
+          "productUid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "reason" : {
             "type" : "string"
           }
         },

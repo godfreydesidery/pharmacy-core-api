@@ -270,7 +270,8 @@ QA round 2-3 of 5 Dec 2026 (deep prices, QA-PRICE-1 api#122, QA-PRICE-3 api#127)
 // PricingService: a plan price or rule, an import, a bulk update on a plan, one plan price and a branch price set
 //   (new or lower) more than PricingSettings.maxDiscountPercent() below the product's Normal Sale price need
 //   approvals.require(DEEP_PROMOTION, amount = how far below Normal in percent rounded up to the cent; reference =
-//   the plan's name, or the product's name for a branch price).
+//   the plan's name, or the product's name for a branch price). [6 Dec 2026: DEEP_PRICE, references name the
+//   medicine and price: see "Owner's pricing decisions of 6 Dec 2026" below.]
 // QA-PRICE-3, the other order: any save that RAISES a Normal Sale price (CatalogueService.changeProduct, the product
 //   import, PricingService.bulk on Normal, setPrice(product, null, price)) so far that one of the product's fixed
 //   prices in a switched-on plan (any quantity break) or one of its branch prices ends up more than maxDiscountPercent
@@ -1171,8 +1172,8 @@ approval for one file never approves another file that starts the same way, even
 | SCHEDULE_CHANGE, changes to or from CONTROLLED | 0 (as one product's PUT) | `N controlled: <name> (<code>): <before> → <after>[ and N more] #<digest>` | `<name> (<code>): <before> → <after>` each |
 | SCHEDULE_CHANGE, other class changes | 0 | `<name> (<code>): <before> → <after>[ and N more] #<digest>` (first by code) | same |
 | LATE_OPENING_STOCK (opening-stock import) | sum of the lines' values (cost-0 rule above) | `Opening stock: <name> (<code>) <batch> × <qty>[ and N more] #<digest>` (first row) | `<name> (<code>) <batch> × <qty> = <value>` each |
-| DEEP_PROMOTION, product import raising Normal | deepest percent (unchanged) | `<name> (<code>): Normal Sale <price>[ and N more] #<digest>` (deepest) | `<that>, <percent>%` each |
-| DEEP_PROMOTION, price-list import | deepest percent (unchanged) | `<plan>: <name> (<code>)[ (<min>+)]: <price>, <percent>%[ and N more] #<digest>` | the deep prices |
+| DEEP_PRICE (was DEEP_PROMOTION until 6 Dec 2026), product import raising Normal (and, since 6 Dec, cutting it past the maximum or to 0) | deepest percent (unchanged) | `<name> (<code>): Normal Sale <price>[ and N more] #<digest>` (deepest) | `<that>, <percent>%` each |
+| DEEP_PRICE (was DEEP_PROMOTION), price-list import | deepest percent (unchanged) | `<plan>: <name> (<code>)[ (<min>+)]: <price>, <percent>%[ and N more] #<digest>` | the deep prices |
 
 Controlled medicines: a file's changes to or from CONTROLLED never share an approval with other class changes; their
 approval says "N controlled" and its items list each one. (Not one approval per controlled product: a request carries
@@ -1189,4 +1190,81 @@ record ImportApproval(String action, BigDecimal amount, String reference, UUID b
 //   approvals asked for the whole file are problems on the file (row null), so a check names exactly the approvals
 //   the import asks for. An approval that does not cover what the file does (the first row's, a smaller amount, an
 //   approval for a changed file) is approval_invalid: nothing saved.
+```
+
+## Owner's pricing decisions of 6 Dec 2026 (api#141, #130, #131, #123, #137, #142)
+
+No migration: who may approve is the `approvals.grant` permission, not a per-action grant, so every role that could
+approve DEEP_PROMOTION approves DEEP_PRICE.
+
+```java
+// platform.approval.ApprovalActions
+String DEEP_PRICE = "DEEP_PRICE";      // in ALWAYS (any amount needs a manager)
+Set<String> TENANT_WIDE = Set.of(DEEP_PRICE, DEEP_PROMOTION);
+static boolean needsAllBranches(String action);   // TENANT_WIDE and the request names no branch
+// DEEP_PRICE: plan, price-list, branch and bulk prices more than PricingSettings.maxDiscountPercent() below Normal,
+//   Normal raises above such prices (QA-PRICE-3), Normal cuts past the maximum (#137), and any price of 0.
+//   DEEP_PROMOTION stays for promotions only (a 100% promotion keeps its rule).
+// SelfApproval: default boolean allowed(String action);  // only all-branch approvers count for needsAllBranches
+// Approvers (access): default Approver verify(login, password, code, client, boolean allBranches);
+//   allBranches and the approver works at some branches only: 403 all_branches_required, field login (#131).
+//   default boolean selfApprovalAllowed(boolean allBranches);
+// POST /approvals: allBranches = ApprovalActions.needsAllBranches(action). Other actions keep their rule.
+
+// platform.kernel
+final class AllBranches {                     // #123, #131
+  static final String REASON = "all_branches_required";
+  static void require(String what, String field);   // 403 unless ExecutionContext.allBranches()
+}
+static boolean ExecutionContext.allBranches();     // every branch, root, or no person (no context)
+static Refusal Refusal.busy(String reason, String detail, long retryAfterSeconds);   // 409 with Retry-After
+final class Warnings {                         // per request, opened and cleared by the edge
+  record Warning(String reason, String message, String field, UUID productUid, String product, String plan,
+                 BigDecimal price, BigDecimal cost) {}
+  static final String BELOW_COST = "below_cost"; static final int MAX = 50;
+  static void add(Warning w); static List<Warning> drain();
+}
+// delivery.api.ApiResponse += List<Warnings.Warning> warnings   (absent when empty; drained when the answer is built)
+
+// catalogue
+// CatalogueService
+BigDecimal highestNormalPrice(UUID productUid, Duration within);   // max(now, Normal price history in the window)
+//   createProduct: a Normal price of 0 needs DEEP_PRICE 100, reference "<name> (<code>): Normal Sale 0.00".
+//   changeProduct: a Normal cut of more than maxDiscountPercent in one save needs DEEP_PRICE (amount the cut in
+//   percent of the old price, rounded up to the cent; reference "<name> (<code>): Normal Sale <new price>"), 0 needs
+//   it at 100; a changed Normal needs a person who works at every branch (403 all_branches_required, sellingPrice).
+// PricingSettings += default String branchName(UUID branchUid)
+// PricingService.PricedLine += int discountLayers   // branch or plan price below Normal, plan rule, promotion
+// PricingService: a price list (save, import, delete), a grid cell (Normal or plan), an applied bulk update and a
+//   promotion for every branch (save, switch off; branchUid null now or before) need all branches (403
+//   all_branches_required; field null, plan, plan, branchUid).
+// Plans out of their dates (validFrom after today, validTo before today) are left out of the deep-price checks:
+//   a plan save, a grid cell, a bulk update and the Normal-raise dependents (PriceListItemRepository.lowestActiveOf
+//   reads plans in their dates). A save that brings a plan into its dates counts as switching it on.
+// QA-PRICE-8 references (DEEP_PRICE):
+//   grid plan cell:   "<plan≤60>: <name> (<code>)[ (<min>+)]: <price>, <percent>%"
+//   branch price:     "Branch price at <branch>: <name> (<code>): <price>, <percent>%"
+//   price list (by hand or import), plan bulk:
+//                     "<plan≤60>: <deepest>[ and N more] #<digest>", items = every such price, "Rule: <p>% below
+//                     Normal" last when the rule is deep; a deep rule alone: "<plan>: rule, <p>% below Normal"
+//   Normal (single):  "<name> (<code>): Normal Sale <price>"
+//   Normal bulk:      "<deepest>: Normal Sale <price>[ and N more] #<digest>", items "<that>, <percent>%"
+// A price of 0 counts as 100% below Normal, whatever Normal is, and always needs a manager.
+// below_cost warning: a Normal, plan, price-list, branch or bulk price set below the product's cost price
+//   (catalogue costPrice), when it changes: saved, and the answer's "warnings" names it.
+// QA-PRICE-7: DeepPrices.hold that waits past the lock timeout: 409 prices_busy, Retry-After 1, "Another price
+//   change for these medicines is still saving. Try again in a moment." An import reports the same reason (row
+//   null); other lost locks in an import are busy_try_again, not not_saved.
+
+// sales: SaleLineCommand += BigDecimal normalPrice, int discountLayers (checkout fills them from PricedLine)
+// SaleService.record (#130): discounts stack. A product line whose discountLayers + (sale discount > 0 ? 1 : 0)
+//   >= 2 and whose price after the sale's discount is more than maxDiscountPercent below normalPrice needs
+//   DEEP_DISCOUNT: one approval per sale, amount max(deepest line percent, sale discount), reference
+//   "Sale <key>: <name>: <net> (Normal <normal>), <percent>%" (one line) or ApprovalReference.of("Sale <key>: ",
+//   lines, digest) with items. Only the sale discount past the maximum: unchanged (amount the percent, "Sale <key>").
+//   Promotions still do not apply on top of a plan's price (unchanged).
+
+// inventory: ProductCatalogue += default BigDecimal highestNormalPrice(UUID productUid, Duration within)
+// StockControls.approvalUnitValue: the Normal price it falls back to (and the 10% cost floor) is the higher of the
+//   Normal price now and the highest of the last 30 days (#137).
 ```
