@@ -20,4 +20,12 @@ class SelfApprovalAdapter implements SelfApproval {
   public boolean allowed() {
     return approvers.getObject().selfApprovalAllowed();
   }
+
+  @Override
+  public boolean allowed(String action) {
+    return approvers
+        .getObject()
+        .selfApprovalAllowed(
+            tz.co.pharmacy.platform.approval.ApprovalActions.needsAllBranches(action));
+  }
 }

@@ -81,6 +81,12 @@ class ApproversImpl implements Approvers {
 
   @Override
   public Approver verify(String login, String password, String code, ClientInfo client) {
+    return verify(login, password, code, client, false);
+  }
+
+  @Override
+  public Approver verify(
+      String login, String password, String code, ClientInfo client, boolean allBranches) {
     ClientInfo from = client == null ? ClientInfo.UNKNOWN : client;
     UUID tenant = TenantContext.requireTenant();
     UUID requester = ExecutionContext.actor().uid();
@@ -142,14 +148,14 @@ class ApproversImpl implements Approvers {
       throw Refusal.invalid(
           "invalid_credentials", "The approver's sign-in or password is wrong.", "password");
     }
-    return reads.execute(status -> approver(user, tenant, requester));
+    return reads.execute(status -> approver(user, tenant, requester, allBranches));
   }
 
-  private Approver approver(User user, UUID tenant, UUID requester) {
+  private Approver approver(User user, UUID tenant, UUID requester, boolean allBranches) {
     if (user.getUid().equals(requester)) {
       // The owner alone, with nobody else who could approve here, approves their own request
       // after typing their password; it is recorded as a self-approval.
-      if (selfApprovalAllowedHere()) {
+      if (selfApprovalAllowedHere(allBranches)) {
         return new Approver(user.getUid(), user.getName(), true);
       }
       throw Refusal.invalid(
@@ -170,16 +176,32 @@ class ApproversImpl implements Approvers {
       throw Refusal.forbidden(
           "not_an_approver", user.getName() + " may not approve here (no Approve permission).");
     }
+    if (allBranches && !membership.get().isAllBranches()) {
+      // #131: a price that applies at every branch is approved by someone who works at every
+      // branch, as only they may save one.
+      throw Refusal.forbidden(
+              tz.co.pharmacy.platform.kernel.AllBranches.REASON,
+              user.getName()
+                  + " may not approve this: it applies at every branch, and they work only at"
+                  + " some.")
+          .about("login");
+    }
     return new Approver(user.getUid(), user.getName());
   }
 
   @Override
   @Transactional(readOnly = true)
   public boolean selfApprovalAllowed() {
-    return selfApprovalAllowedHere();
+    return selfApprovalAllowedHere(false);
   }
 
-  private boolean selfApprovalAllowedHere() {
+  @Override
+  @Transactional(readOnly = true)
+  public boolean selfApprovalAllowed(boolean allBranches) {
+    return selfApprovalAllowedHere(allBranches);
+  }
+
+  private boolean selfApprovalAllowedHere(boolean allBranches) {
     UUID tenant = TenantContext.tenantUid().orElse(null);
     if (tenant == null || ExecutionContext.current().isEmpty() || ExecutionContext.rootAdmin()) {
       return false;
@@ -198,7 +220,7 @@ class ApproversImpl implements Approvers {
     List<UUID> others =
         memberships.findAllByTenantUidAndActiveTrue(tenant).stream()
             .filter(m -> !m.getUserUid().equals(requester))
-            .filter(m -> mayApprove(m, branch))
+            .filter(m -> mayApprove(m, branch) && (!allBranches || m.isAllBranches()))
             .map(Membership::getUserUid)
             .toList();
     return others.isEmpty() || users.findAllByUidIn(others).stream().noneMatch(User::isActive);
