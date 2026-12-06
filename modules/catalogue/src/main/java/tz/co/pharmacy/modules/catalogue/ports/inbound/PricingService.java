@@ -24,11 +24,17 @@ public interface PricingService {
 
   /**
    * Creates ({@code uid} null) or replaces a price list and its items. A change that names no items
-   * (null or empty) keeps the plan's items. On an active plan, a new or lower price (or a new or
-   * deeper {@code adjustmentPercent}) more than the pharmacy's maximum discount below the Normal
-   * Sale price needs a manager's approval, as a deep promotion does (403 approval_required,
-   * DEEP_PROMOTION, amount the deepest percent below Normal); switching a plan on counts all of its
-   * prices. The same holds for an import, a bulk update and one price set in a plan.
+   * (null or empty) keeps the plan's items. On an active plan in its dates, a new or lower price
+   * (or a new or deeper {@code adjustmentPercent}) more than the pharmacy's maximum discount below
+   * the Normal Sale price, or a price of 0, needs a manager's approval (403 approval_required,
+   * DEEP_PRICE, amount the deepest percent below Normal, 100 for 0); switching a plan on, or
+   * bringing it into its dates, counts all of its prices. A plan off or out of its dates is not
+   * checked. The same holds for an import, a bulk update and one price set in a plan. QA-PRICE-8:
+   * the reference names the prices: {@code <plan>: <name> (<code>)[ (<min>+)]: <price>, <percent>%[
+   * and N more] #<digest>} (a rule alone: {@code <plan>: rule, <percent>% below Normal}), and the
+   * 403 lists them ({@code items}). A price list applies at every branch: saving or deleting one
+   * needs a person who works at every branch (403 all_branches_required). Prices below the
+   * medicine's cost are saved with a {@code below_cost} warning each.
    *
    * <p>QA-PRICE-5: every save that changes a Normal Sale price or a price judged against it (this,
    * an import, {@link #setBranchPrice}, {@link #setPrice}, an applied {@link #bulk}, {@code
@@ -44,9 +50,11 @@ public interface PricingService {
 
   /**
    * Sets a product's price at a branch; a null price removes it. A new or lower price more than the
-   * pharmacy's maximum discount below the Normal Sale price needs a manager's approval, as a deep
-   * promotion does (403 approval_required, DEEP_PROMOTION, amount the percent below Normal), judged
-   * against Normal as it stands once the medicine is held (QA-PRICE-5, see {@link #savePriceList}).
+   * pharmacy's maximum discount below the Normal Sale price, or of 0, needs a manager's approval
+   * (403 approval_required, DEEP_PRICE, amount the percent below Normal, 100 for 0; reference
+   * {@code Branch price at <branch>: <name> (<code>): <price>, <percent>%}), judged against Normal
+   * as it stands once the medicine is held (QA-PRICE-5, see {@link #savePriceList}). A price below
+   * the cost is saved with a {@code below_cost} warning.
    */
   void setBranchPrice(UUID productUid, UUID branchUid, BigDecimal price);
 
@@ -58,7 +66,9 @@ public interface PricingService {
   /**
    * Creates ({@code uid} null) or changes a promotion. Saving one that is on and deeper than the
    * pharmacy's maximum discount needs a manager's approval each time (403 approval_required,
-   * DEEP_PROMOTION, amount the percentOff); switching one off never does.
+   * DEEP_PROMOTION, amount the percentOff); switching one off never does. One for every branch
+   * ({@code branchUid} null, now or before) is saved or switched off only by a person who works at
+   * every branch (403 all_branches_required, field branchUid; #123).
    */
   PromotionView savePromotion(UUID uid, PromotionCommand command);
 
@@ -125,9 +135,12 @@ public interface PricingService {
    * all, and for a plan only its medicines without a price when {@code onlyMissing}. {@code apply}
    * false previews; true saves, writing the price history (BULK). On Normal Sale, raising prices so
    * far that a medicine's fixed plan price or branch price ends up more than the maximum discount
-   * below its new Normal needs one manager's approval for the update (403 approval_required,
-   * DEEP_PROMOTION, QA-PRICE-3; see {@code CatalogueService.changeProduct}). {@code roundTo} null
-   * is 50, 0 no step (to the minor units).
+   * below its new Normal, cutting them by more than the maximum discount, or to 0, needs one
+   * manager's approval for the update (403 approval_required, DEEP_PRICE, QA-PRICE-3, #137; see
+   * {@code CatalogueService.changeProduct}); on a plan, the prices it lowers past the maximum do
+   * (see {@link #savePriceList}). The reference names the deepest, how many more and a digest of
+   * every one; the 403 lists them. Applying needs a person who works at every branch (403
+   * all_branches_required). {@code roundTo} null is 50, 0 no step (to the minor units).
    *
    * <p>QA-PRICE-6: rounding never turns a positive price into 0 and never moves a price against
    * {@code percent}. When the step would give 0 (20 + 10% to the nearest 50), or end a rise below
@@ -182,8 +195,13 @@ public interface PricingService {
    * Sets one price: the Normal Sale price ({@code planUid} null) or the medicine's price in a plan
    * (from quantity 1); {@code price} null removes it from the plan. Writes the price history. A
    * Normal Sale price raised so far that one of the medicine's fixed plan prices or branch prices
-   * ends up deep below it needs a manager (QA-PRICE-3, as {@code CatalogueService.changeProduct});
-   * a plan price is judged against Normal as it stands once the medicine is held (QA-PRICE-5).
+   * ends up deep below it, cut by more than the maximum discount, or set to 0, needs a manager
+   * (QA-PRICE-3, #137, as {@code CatalogueService.changeProduct}); a plan price is judged against
+   * Normal as it stands once the medicine is held (QA-PRICE-5), in a plan switched on and in its
+   * dates, and its approval names the plan, the medicine and the price (QA-PRICE-8: {@code <plan>:
+   * <name> (<code>)[ (<min>+)]: <price>, <percent>%}). Needs a person who works at every branch
+   * (403 all_branches_required, field plan). A price below the cost is saved with a {@code
+   * below_cost} warning.
    */
   GridRow setPrice(UUID productUid, UUID planUid, BigDecimal price);
 
@@ -385,7 +403,10 @@ public interface PricingService {
   /**
    * {@code source}: RETAIL, BRANCH, LIST or PROMOTION; {@code label} names the list or promotion,
    * and {@code promotionUid} the promotion (source PROMOTION). {@code belowCost} warns when the
-   * price is under the product's cost.
+   * price is under the product's cost. {@code discountLayers}: how many of the layers that took the
+   * price below Normal Sale it went through (a branch or plan price, a plan's rule, a promotion);
+   * the till asks a manager when, with its own discount, two or more of them take the line more
+   * than the maximum discount below Normal (#130).
    */
   record PricedLine(
       UUID productUid,
@@ -397,5 +418,6 @@ public interface PricingService {
       boolean belowCost,
       /* The chosen plan has no price and no rule for it: the sale is refused. */
       boolean unpriced,
-      UUID promotionUid) {}
+      UUID promotionUid,
+      int discountLayers) {}
 }

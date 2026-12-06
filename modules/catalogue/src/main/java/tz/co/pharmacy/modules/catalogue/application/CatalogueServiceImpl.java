@@ -65,6 +65,7 @@ class CatalogueServiceImpl implements CatalogueService {
   private final tz.co.pharmacy.modules.catalogue.ports.outbound.PricingSettings settings;
   private final DeepPrices deep;
   private final ScheduleChanges scheduleChanges;
+  private final tz.co.pharmacy.modules.catalogue.persistence.PriceChangeRepository priceChanges;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -287,6 +288,25 @@ class CatalogueServiceImpl implements CatalogueService {
   public ProductView createProduct(ProductCommand c) {
     Product.Details details = details(c, null);
     Product product = products.save(new Product(details));
+    // The owner's decision of 6 Dec 2026: a new medicine at a Normal price of 0 needs a manager
+    // (DEEP_PRICE, 100%); one below its cost is saved with a below_cost warning.
+    deep.changed(
+        List.of(
+            new DeepPrices.NormalChange(
+                product.getUid(),
+                product.getSku(),
+                product.getName(),
+                null,
+                product.getSellingPrice())));
+    DeepPrices.warnBelowCost(
+        product.getUid(),
+        product.getName(),
+        product.getSku(),
+        null,
+        null,
+        product.getSellingPrice(),
+        product.getCostPrice(),
+        "sellingPrice");
     priceHistory.record(
         product.getUid(),
         product.getName(),
@@ -345,9 +365,18 @@ class CatalogueServiceImpl implements CatalogueService {
       audit.record("SCHEDULE_CHANGED", "Product", product.getUid(), was, now);
     }
     java.math.BigDecimal before = product.getSellingPrice();
+    boolean repriced =
+        before == null
+            ? details.sellingPrice() != null
+            : details.sellingPrice() == null || before.compareTo(details.sellingPrice()) != 0;
+    if (repriced) {
+      // #123, #131: the Normal Sale price applies at every branch.
+      tz.co.pharmacy.platform.kernel.AllBranches.require("the Normal Sale price", "sellingPrice");
+    }
     product.change(details);
     // QA-PRICE-3: a Normal price raised so far that a plan or branch price of the medicine ends up
-    // more than the maximum discount below it needs a manager (DEEP_PROMOTION).
+    // more than the maximum discount below it needs a manager (DEEP_PRICE); #137: so does a cut of
+    // more than the maximum discount in one save, and a price of 0.
     deep.changed(
         List.of(
             new DeepPrices.NormalChange(
@@ -356,6 +385,17 @@ class CatalogueServiceImpl implements CatalogueService {
                 product.getName(),
                 before,
                 product.getSellingPrice())));
+    if (repriced) {
+      DeepPrices.warnBelowCost(
+          product.getUid(),
+          product.getName(),
+          product.getSku(),
+          null,
+          null,
+          product.getSellingPrice(),
+          product.getCostPrice(),
+          "sellingPrice");
+    }
     priceHistory.record(
         product.getUid(),
         product.getName(),
@@ -369,6 +409,20 @@ class CatalogueServiceImpl implements CatalogueService {
     products.flush();
     publish(product);
     return view(product);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public BigDecimal highestNormalPrice(UUID productUid, java.time.Duration within) {
+    BigDecimal now = products.findByUid(productUid).map(Product::getSellingPrice).orElse(null);
+    java.time.Instant since = tz.co.pharmacy.platform.kernel.Clocks.now().minus(within);
+    BigDecimal highest = now;
+    for (BigDecimal price : priceChanges.highestNormal(productUid, since)) {
+      if (price != null && (highest == null || price.compareTo(highest) > 0)) {
+        highest = price;
+      }
+    }
+    return highest;
   }
 
   @Override

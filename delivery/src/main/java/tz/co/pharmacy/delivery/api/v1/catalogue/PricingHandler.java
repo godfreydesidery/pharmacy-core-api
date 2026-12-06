@@ -110,8 +110,8 @@ public class PricingHandler {
   /**
    * {@code price} null removes the branch price. The branch must be one the caller may work in (403
    * branch_not_allowed), as when it is named in {@code X-Branch-Id} (ISO-9). A new or lower price
-   * more than the maximum discount below Normal needs a manager (403 approval_required,
-   * DEEP_PROMOTION; QA-PRICE-1).
+   * more than the maximum discount below Normal, or of 0, needs a manager (403 approval_required,
+   * DEEP_PRICE; QA-PRICE-1); one below the cost is saved with a {@code below_cost} warning.
    */
   public record BranchPriceRequest(UUID productUid, UUID branchUid, BigDecimal price) {}
 
@@ -134,8 +134,8 @@ public class PricingHandler {
 
   /**
    * A promotion for one branch ({@code branchUid}) needs a branch the caller may work in (403
-   * branch_not_allowed), as a branch price does (QA-PRICE-2). One for every branch (null) is left
-   * to {@code catalogue.manage} alone.
+   * branch_not_allowed), as a branch price does (QA-PRICE-2). One for every branch (null) needs a
+   * person who works at every branch (403 all_branches_required, field branchUid; #123).
    */
   @PostMapping("/promotions")
   @ResponseStatus(HttpStatus.CREATED)
@@ -287,8 +287,10 @@ public class PricingHandler {
   /**
    * Sets one price: {@code plan} is {@code normal} (the medicine's Normal Sale price) or a plan's
    * uid. A null price removes the medicine from the plan. A Normal price raised so far that a plan
-   * or branch price of the medicine ends up deep below it needs a manager (403 approval_required,
-   * DEEP_PROMOTION; QA-PRICE-3).
+   * or branch price of the medicine ends up deep below it, cut by more than the maximum discount,
+   * or set to 0, and a plan price that deep or 0, need a manager (403 approval_required,
+   * DEEP_PRICE; QA-PRICE-3, #137, QA-PRICE-8). Needs a person who works at every branch (403
+   * all_branches_required).
    */
   @PutMapping("/pricing-plans/{plan}/prices/{productUid}")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
@@ -389,8 +391,10 @@ public class PricingHandler {
 
   /**
    * The bulk update saved, with its price history. Normal prices raised so far that plan or branch
-   * prices end up deep below them need one manager's approval for the update (403
-   * approval_required, DEEP_PROMOTION; QA-PRICE-3).
+   * prices end up deep below them, or cut by more than the maximum discount, and plan prices
+   * lowered that deep, need one manager's approval for the update (403 approval_required,
+   * DEEP_PRICE; QA-PRICE-3, #137). Needs a person who works at every branch (403
+   * all_branches_required).
    */
   @PostMapping("/pricing-plans/{plan}/bulk")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")

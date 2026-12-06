@@ -12,4 +12,9 @@ public interface PricingSettings {
   default BigDecimal standardVatRatePercent() {
     return BigDecimal.ZERO;
   }
+
+  /** A branch's name, for an approval's reference (QA-PRICE-8); null when unknown. */
+  default String branchName(java.util.UUID branchUid) {
+    return null;
+  }
 }
