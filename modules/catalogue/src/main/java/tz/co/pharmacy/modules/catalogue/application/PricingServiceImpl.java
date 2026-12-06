@@ -661,6 +661,19 @@ class PricingServiceImpl implements PricingService {
     return out;
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public List<TillPlanView> tillPlans(LocalDate on) {
+    LocalDate day = on == null ? calendar.today() : on;
+    List<TillPlanView> out = new ArrayList<>();
+    out.add(TillPlanView.of(PlanView.normal(), null));
+    lists.plansByName().stream()
+        .filter(PriceList::isActive)
+        .map(l -> TillPlanView.of(planView(l), PlanStarts.unavailable(l, day)))
+        .forEach(out::add);
+    return out;
+  }
+
   private static PlanView planView(PriceList l) {
     return new PlanView(
         l.getUid(),

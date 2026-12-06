@@ -15783,6 +15783,44 @@
         },
         "type" : "object"
       },
+      "TillPlanView" : {
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "customerName" : {
+            "type" : "string"
+          },
+          "customerType" : {
+            "type" : "string"
+          },
+          "customerUid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "payerName" : {
+            "type" : "string"
+          },
+          "payerUid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "rulePercent" : {
+            "type" : "number"
+          },
+          "uid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "unavailableReason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "TillPlans" : {
         "properties" : {
           "canChange" : {
@@ -15793,7 +15831,7 @@
           },
           "plans" : {
             "items" : {
-              "$ref" : "#/components/schemas/PlanView"
+              "$ref" : "#/components/schemas/TillPlanView"
             },
             "type" : "array"
           }
