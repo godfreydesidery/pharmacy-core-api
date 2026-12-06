@@ -70,6 +70,7 @@ class AccountSecurityImpl implements AccountSecurity {
   static final Duration PHONE_RESET_FRESHNESS = Duration.ofDays(180);
 
   private final Passwords passwords;
+  private final PasswordOwners owners;
   private final SecretBox secrets;
   private final TwoFactorServiceImpl twoFactor;
   private final AuthenticationServiceImpl authentication;
@@ -91,6 +92,7 @@ class AccountSecurityImpl implements AccountSecurity {
       tz.co.pharmacy.modules.access.persistence.PasskeyRepository passkeys,
       tz.co.pharmacy.modules.access.persistence.PasswordResetRepository resets,
       Passwords passwords,
+      PasswordOwners owners,
       SecretBox secrets,
       TwoFactorServiceImpl twoFactor,
       AuthenticationServiceImpl authentication,
@@ -110,6 +112,7 @@ class AccountSecurityImpl implements AccountSecurity {
     this.passkeys = passkeys;
     this.resets = resets;
     this.passwords = passwords;
+    this.owners = owners;
     this.secrets = secrets;
     this.twoFactor = twoFactor;
     this.authentication = authentication;
@@ -181,6 +184,7 @@ class AccountSecurityImpl implements AccountSecurity {
               "token")
           .with("notBefore", change.getNotBefore());
     }
+    User user = users.findByUid(change.getUserUid()).orElseThrow(AccountSecurityImpl::invalidToken);
     String hash =
         change.isRecovery()
             ? passwords.hash(
@@ -190,9 +194,11 @@ class AccountSecurityImpl implements AccountSecurity {
                         () ->
                             Refusal.invalid(
                                 "password_required", "Choose a new password.", "newPassword")),
-                "newPassword")
+                "newPassword",
+                change.getNewEmail(),
+                false,
+                owners.of(user))
             : null;
-    User user = users.findByUid(change.getUserUid()).orElseThrow(AccountSecurityImpl::invalidToken);
     ExecutionContext.callAs(
         SessionIssuer.userFrame(user),
         () -> {
@@ -325,8 +331,9 @@ class AccountSecurityImpl implements AccountSecurity {
       throw Refusal.invalid("password_required", "Choose a new password.", "newPassword");
     }
     // The rule is checked now; the costly hash only once the link is known to be good (AUTH-6).
-    Passwords.acceptable(newPassword, "newPassword", revert.getNewEmail());
-    String hash = passwords.hash(newPassword, "newPassword", revert.getNewEmail());
+    Passwords.Owner owner = owners.of(user);
+    Passwords.acceptable(newPassword, "newPassword", revert.getNewEmail(), false, owner);
+    String hash = passwords.hash(newPassword, "newPassword", revert.getNewEmail(), false, owner);
     ExecutionContext.callAs(
         SessionIssuer.userFrame(user),
         () -> {
@@ -529,7 +536,9 @@ class AccountSecurityImpl implements AccountSecurity {
             .filter(found -> recentlyVerifiedPhone(found, now))
             .orElseThrow(AccountSecurityImpl::invalidCode);
     // The rule is checked now; the costly hash only once the code is right (AUTH-6).
-    Passwords.acceptable(newPassword, "newPassword", user.getEmail(), user.isTwoFactorEnabled());
+    Passwords.Owner owner = owners.of(user);
+    Passwords.acceptable(
+        newPassword, "newPassword", user.getEmail(), user.isTwoFactorEnabled(), owner);
     boolean[] ok = {false};
     ExecutionContext.callAs(
         SessionIssuer.userFrame(user),
@@ -548,7 +557,11 @@ class AccountSecurityImpl implements AccountSecurity {
                 User target = users.findByUid(user.getUid()).orElseThrow();
                 target.changePassword(
                     passwords.hash(
-                        newPassword, "newPassword", user.getEmail(), user.isTwoFactorEnabled()));
+                        newPassword,
+                        "newPassword",
+                        user.getEmail(),
+                        user.isTwoFactorEnabled(),
+                        owner));
                 target.notePasswordLength(Passwords.longEnoughAlone(newPassword));
                 target.unlock();
                 resets.closeOpen(target.getUid(), now);

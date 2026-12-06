@@ -59,6 +59,7 @@ class InvitationServiceImpl implements InvitationService {
   private final UserRepository users;
   private final MembershipRepository memberships;
   private final Passwords passwords;
+  private final PasswordOwners owners;
   private final SessionIssuer issuer;
   private final TenantSwitch tenantSwitch;
   private final AuditLog audit;
@@ -77,6 +78,7 @@ class InvitationServiceImpl implements InvitationService {
       UserRepository users,
       MembershipRepository memberships,
       Passwords passwords,
+      PasswordOwners owners,
       SessionIssuer issuer,
       TenantSwitch tenantSwitch,
       AuditLog audit,
@@ -92,6 +94,7 @@ class InvitationServiceImpl implements InvitationService {
     this.users = users;
     this.memberships = memberships;
     this.passwords = passwords;
+    this.owners = owners;
     this.issuer = issuer;
     this.tenantSwitch = tenantSwitch;
     this.audit = audit;
@@ -220,14 +223,22 @@ class InvitationServiceImpl implements InvitationService {
                             invitation.getEmail()
                                 + " already has an account: sign in, then accept the invitation.");
                       }
+                      String chosen =
+                          name == null || name.isBlank()
+                              ? invitation.getName()
+                              : Checks.text(name, "name", 120);
+                      // Not the person's own name nor the inviting pharmacy's (QA-AUTH-9b).
                       User member =
                           users.save(
                               new User(
                                   invitation.getEmail(),
-                                  name == null || name.isBlank()
-                                      ? invitation.getName()
-                                      : Checks.text(name, "name", 120),
-                                  passwords.hash(password, "password"),
+                                  chosen,
+                                  passwords.hash(
+                                      password,
+                                      "password",
+                                      invitation.getEmail(),
+                                      false,
+                                      owners.forNew(chosen, invitation.getTenantUid())),
                                   false));
                       admit(invitation, member, now);
                       return member;

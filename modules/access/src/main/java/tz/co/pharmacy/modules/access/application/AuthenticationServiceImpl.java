@@ -57,6 +57,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
   private final SignInChallengeRepository challenges;
   private final PasskeyRepository passkeys;
   private final Passwords passwords;
+  private final PasswordOwners owners;
   private final SignInGuard guard;
   private final SessionIssuer issuer;
   private final IdlePolicy idle;
@@ -79,6 +80,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
       tz.co.pharmacy.modules.access.persistence.PasswordResetRepository resets,
       SecretBox secrets,
       Passwords passwords,
+      PasswordOwners owners,
       SignInGuard guard,
       SessionIssuer issuer,
       IdlePolicy idle,
@@ -101,6 +103,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
     this.challenges = challenges;
     this.passkeys = passkeys;
     this.passwords = passwords;
+    this.owners = owners;
     this.guard = guard;
     this.issuer = issuer;
     this.audit = audit;
@@ -469,7 +472,9 @@ class AuthenticationServiceImpl implements AuthenticationService {
     boolean secondFactor =
         known.isTwoFactorEnabled()
             || Boolean.TRUE.equals(reads.execute(status -> passkeys.existsByUserUid(userUid)));
-    Passwords.acceptable(newPassword, "newPassword", known.getEmail(), secondFactor);
+    // Nor the person's name or a pharmacy's they work in (QA-AUTH-9b).
+    Passwords.Owner owner = owners.of(known);
+    Passwords.acceptable(newPassword, "newPassword", known.getEmail(), secondFactor, owner);
     // The current password first, and a wrong one counts like a failed sign-in: a stolen session
     // must not be a way to guess the password without end (AUTH-5), nor to make the server hash
     // new passwords for nothing (AUTH-6).
@@ -481,7 +486,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
       throw Refusal.invalid(
           "invalid_current_password", "The current password is wrong.", "currentPassword");
     }
-    String hash = passwords.hash(newPassword, "newPassword", known.getEmail(), secondFactor);
+    String hash = passwords.hash(newPassword, "newPassword", known.getEmail(), secondFactor, owner);
     writes.executeWithoutResult(
         status -> {
           User user =

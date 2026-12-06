@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tz.co.pharmacy.platform.kernel.ExecutionContext;
@@ -55,7 +56,12 @@ class PasswordRuleTest {
           "mnbvcxzlkjhgfdsa",
           "SunshinePrincess2026",
           "letmein!letmein!",
-          "qwertyuiop12345"
+          "qwertyuiop12345",
+          // QA-AUTH-9b: a common word with a year, repeated.
+          "Welcome2026Welcome",
+          "welcome-2026-welcome-2026",
+          "Password1990Password",
+          "Simba2026Yanga2026"
         }) {
       assertThatThrownBy(() -> Passwords.acceptable(weak, "newPassword"))
           .as(weak)
@@ -92,6 +98,111 @@ class PasswordRuleTest {
     }
     assertThat(Passwords.patterned("qwertyuiopasdfgh")).isTrue();
     assertThat(Passwords.patterned("pass2026word-kilimanjaro")).isFalse();
+  }
+
+  /** The person and pharmacy of the QA-AUTH-9b report. */
+  private static final Passwords.Owner SEED_CASHIER =
+      new Passwords.Owner(
+          "SEED Cashier ARU",
+          List.of("SEED Other Pharmacy QA", "SEED Other Pharmacy QA Ltd", "SEEDOTH"));
+
+  @Test
+  @DisplayName(
+      "QA-AUTH-9b: the person's display name, a word of it, and their pharmacy's name or code are"
+          + " refused")
+  void refusesOwnAndPharmacyNames() {
+    // The five passwords of the report.
+    for (String weak :
+        new String[] {
+          "SEED Other Pharmacy QA",
+          "seed other pharmacy qa",
+          "SEED Cashier ARU",
+          "SEED Cashier ARU 2026",
+          "Welcome2026Welcome"
+        }) {
+      assertThatThrownBy(
+              () ->
+                  Passwords.acceptable(
+                      weak, "newPassword", "cashier@seed.test", false, SEED_CASHIER))
+          .as(weak)
+          .isInstanceOf(Refusal.class)
+          .extracting(refusal -> ((Refusal) refusal).reason())
+          .isEqualTo("common_password");
+    }
+    Passwords.Owner juma =
+        new Passwords.Owner("Juma Ali", List.of("Dawa Bora Pharmacy", "Dawa Bora Ltd", "DBPHARM"));
+    for (String weak :
+        new String[] {
+          // A word of the display name of 4 letters or more, anywhere, in any case.
+          "Juma#2026xyz-strong",
+          "kilimanjaro-JUMA-77",
+          "J-u-m-a mwembe mrefu 77",
+          // Look-alike characters read as letters.
+          "Jum4-kilimanjaro-77",
+          // The whole display name, its short words joined.
+          "jumaali-kilimanjaro",
+          // The pharmacy's name, legal name or code, spaces and punctuation removed.
+          "dawa bora pharmacy 2026",
+          "DawaBoraPharmacy!!",
+          "dawa.bora.ltd-kilimanjaro",
+          "dbpharm-mwembe-mrefu-77"
+        }) {
+      assertThatThrownBy(() -> Passwords.acceptable(weak, "password", null, false, juma))
+          .as(weak)
+          .isInstanceOf(Refusal.class)
+          .extracting(refusal -> ((Refusal) refusal).reason())
+          .isEqualTo("common_password");
+    }
+    // The same with a second factor (eight characters).
+    assertThatThrownBy(() -> Passwords.acceptable("Juma2026", "password", null, true, juma))
+        .isInstanceOf(Refusal.class);
+    // A name only of the request (an account being made): the display name alone.
+    assertThatThrownBy(
+            () ->
+                Passwords.acceptable(
+                    "Rehema-mwembe-77!", "password", null, false, Passwords.Owner.person("Rehema")))
+        .isInstanceOf(Refusal.class);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-AUTH-9b: strong passwords still pass with the owner known; short words and single words"
+          + " of a pharmacy's name are not names")
+  void strongPasswordsPassWithOwnerKnown() {
+    Passwords.Owner juma =
+        new Passwords.Owner("Juma Ali", List.of("Dawa Bora Pharmacy", "Dawa Bora Ltd", "DBPHARM"));
+    for (String fine :
+        new String[] {
+          "korosho na chai tamu",
+          "mwembe-mrefu-77-x",
+          "Mnazi#2026x-strong",
+          "World#2026pass-kilimanjaro",
+          "correct horse battery staple",
+          "Kq7#mZ2!vR9@tL4w",
+          // "Ali" has 3 letters: not a name by itself.
+          "Ali-mwembe-mrefu-77",
+          // One word of the pharmacy's name is not its name.
+          "Bora#2026-kilimanjaro",
+          "Dawa Bora Kariakoo 1987 ndizi"
+        }) {
+      assertThatCode(() -> Passwords.acceptable(fine, "password", "juma@example.com", false, juma))
+          .as(fine)
+          .doesNotThrowAnyException();
+    }
+    assertThatCode(
+            () ->
+                Passwords.acceptable(
+                    "Mnazi#2026x-strong", "newPassword", null, false, SEED_CASHIER))
+        .doesNotThrowAnyException();
+    // Nothing known, as before.
+    assertThatCode(
+            () ->
+                Passwords.acceptable(
+                    "SEED Cashier ARU 2026", "newPassword", null, false, Passwords.Owner.NONE))
+        .doesNotThrowAnyException();
+    assertThatCode(
+            () -> Passwords.acceptable("SEED Cashier ARU 2026", "newPassword", null, false, null))
+        .doesNotThrowAnyException();
   }
 
   @Test
@@ -163,6 +274,27 @@ class PasswordRuleTest {
               .isInstanceOf(Refusal.class);
           return null;
         });
+  }
+
+  @Test
+  @DisplayName(
+      "QA-AUTH-9b: operator-configured passwords (the demo seed's) are not checked against names")
+  void operatorPasswordsSkipNames() {
+    Passwords.Owner afya =
+        new Passwords.Owner("Amina Hassan", List.of("Afya Pharmacy", "Afya Pharmacy Ltd", "AFYA"));
+    ExecutionContext.callAs(
+        ExecutionContext.Frame.service("demo-seed", null, null),
+        () -> {
+          assertThatCode(
+                  () ->
+                      Passwords.acceptable(
+                          "Afya#2026", "admin.password", "admin@afya.co.tz", false, afya))
+              .doesNotThrowAnyException();
+          return null;
+        });
+    assertThatThrownBy(
+            () -> Passwords.acceptable("Afya#2026-kilimanjaro", "password", null, false, afya))
+        .isInstanceOf(Refusal.class);
   }
 
   @Test

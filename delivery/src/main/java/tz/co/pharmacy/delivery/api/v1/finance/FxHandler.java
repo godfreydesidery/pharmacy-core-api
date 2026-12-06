@@ -72,6 +72,10 @@ public class FxHandler {
     return ApiResponse.ok(rates.latest(base, quote, on), "Exchange rate retrieved");
   }
 
+  /**
+   * Records a manual rate. A rate against the pharmacy's currency is recorded foreign → base only,
+   * such as {@code USD/TZS 2650}; {@code TZS/USD} is refused with 422 rate_direction.
+   */
   @PostMapping("/fx/rates")
   @ResponseStatus(HttpStatus.CREATED)
   @Access(scope = AccessScope.TENANT, permission = "finance.manage")

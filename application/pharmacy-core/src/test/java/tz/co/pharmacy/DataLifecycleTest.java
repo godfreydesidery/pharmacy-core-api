@@ -83,12 +83,12 @@ class DataLifecycleTest extends IntegrationTest {
                 {"code":"%s","name":"Life %s","legalName":"Life %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Admin","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Admin","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
             .string("$.data.uid");
-    Api admin = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong")).in(tenant, null);
+    Api admin = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong")).in(tenant, null);
     return new Pharmacy(tenant, code, admin, anonymous);
   }
 
@@ -247,8 +247,8 @@ class DataLifecycleTest extends IntegrationTest {
 
     // Only someone who may manage the pharmacy's settings takes its data out.
     Staff.Login cashier =
-        Staff.login(admin, p.anonymous(), "Till Cashier", "CASHIER", "Cashier#2026x-strong");
-    Api till = p.anonymous().as(p.anonymous().signIn(cashier.signIn(), "Cashier#2026x-strong"));
+        Staff.login(admin, p.anonymous(), "Till Cashier", "CASHIER", "Mchungwa#2026x-strong");
+    Api till = p.anonymous().as(p.anonymous().signIn(cashier.signIn(), "Mchungwa#2026x-strong"));
     till.in(p.uid(), null).post("/api/v1/data-export", "{}").expect(403);
 
     // One at a time: while one is open, a second is refused. The old synchronous download is gone
@@ -580,7 +580,7 @@ class DataLifecycleTest extends IntegrationTest {
   void exportLeavesOutRootNotesAndShowsFormerStaff() throws IOException {
     Pharmacy p = pharmacy("RN");
     Staff.Login neema =
-        Staff.login(p.admin(), p.anonymous(), "Neema Old", "CASHIER", "Neema#2026xx-strong");
+        Staff.login(p.admin(), p.anonymous(), "Neema Old", "CASHIER", "Embe#2026xx-strong");
     List<String> roles =
         p.admin()
             .get("/api/v1/roles")

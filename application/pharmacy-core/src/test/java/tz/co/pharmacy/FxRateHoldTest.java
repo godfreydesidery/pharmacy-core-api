@@ -37,8 +37,8 @@ import tz.co.pharmacy.support.Staff;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class FxRateHoldTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
-  private static final String STAFF_PASSWORD = "Staff#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
+  private static final String STAFF_PASSWORD = "Mtende#2026x-strong";
   private static final ZoneId DAR = ZoneId.of("Africa/Dar_es_Salaam");
 
   /** USD per 1 TZS, as the feed answers; the refresh stores TZS per 1 USD. */
@@ -306,6 +306,52 @@ class FxRateHoldTest extends IntegrationTest {
     // …until the manager records 2700 again: the same value, but the newest decision.
     manager.post("/api/v1/fx/rates", manual).expect(201);
     assertThat(latestUsd()).isEqualTo(2700.0);
+  }
+
+  @Test
+  @DisplayName(
+      "QA-FX-6 (api#159): a rate against the pharmacy's currency is recorded foreign → base only;"
+          + " the inverse direction is refused, so the pair keeps one row per source and day")
+  void theInverseDirectionIsRefused() {
+    String today = LocalDate.now(DAR).toString();
+    // The refresh stores the provider's rate as USD/TZS, and it is in use.
+    feed("2560");
+    assertThat(refresh(manager)).hasSize(1);
+    assertThat(latestUsd()).isEqualTo(2560.0);
+
+    // TZS/USD 0.0004 (1/2500) the same day: refused, not saved, the provider's rate stays in use.
+    Response inverse =
+        manager.post(
+            "/api/v1/fx/rates",
+            "{\"base\":\"TZS\",\"quote\":\"USD\",\"rate\":0.0004,\"effectiveOn\":\"%s\"}"
+                .formatted(today));
+    assertThat(inverse.expect(422).string("$.reason")).isEqualTo("rate_direction");
+    assertThat(inverse.string("$.field")).isEqualTo("base");
+    assertThat(inverse.string("$.expectedBase")).isEqualTo("USD");
+    assertThat(inverse.string("$.expectedQuote")).isEqualTo("TZS");
+    assertThat(latestUsd()).isEqualTo(2560.0);
+    List<String> bases =
+        admin
+            .get("/api/v1/fx/rates?quote=USD&limit=50")
+            .expect(200)
+            .read("$.data.items[*].base", List.class);
+    assertThat(bases).isNotEmpty().containsOnly("USD");
+
+    // The same rate the way the refresh stores it is recorded and, decided last, in use.
+    manager
+        .post(
+            "/api/v1/fx/rates",
+            "{\"base\":\"USD\",\"quote\":\"TZS\",\"rate\":2500,\"effectiveOn\":\"%s\"}"
+                .formatted(today))
+        .expect(201);
+    assertThat(latestUsd()).isEqualTo(2500.0);
+    // The inverse lookup still answers from the one row.
+    assertThat(
+            admin
+                .get("/api/v1/fx/rates/latest?base=TZS&quote=USD")
+                .expect(200)
+                .read("$.data.rate", Double.class))
+        .isEqualTo(0.0004);
   }
 
   // ------------------------------------------------------------------ helpers

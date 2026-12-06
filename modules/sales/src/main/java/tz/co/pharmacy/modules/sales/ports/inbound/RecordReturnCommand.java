@@ -18,7 +18,15 @@ import java.util.UUID;
  * (the customer's account, for a customer's sale). Null pays the cash share in cash; a cash share
  * more than the drawer holds is then refused (422 {@code refund_exceeds_drawer}). Other values, or
  * ACCOUNT_CREDIT without a customer, or a foreign {@code refundCurrency}: 422 {@code
- * cash_refund_method_not_allowed}. Ignored when the refund has no cash share.
+ * cash_refund_method_not_allowed}. The owner's decision of 6 Dec 2026 (api#154): it is taken only
+ * when a plain cash refund would be refused with {@code refund_exceeds_drawer}; when the drawer can
+ * pay, no drawer is kept, or the refund has no cash share, 422 {@code
+ * cash_refund_method_not_needed}.
+ *
+ * <p>{@code refundReference} (api#154): for {@code cashRefundMethod} MOBILE_MONEY, the customer's
+ * phone number or the M-Pesa transaction code the money went to, at most 64 characters; required
+ * then (422 {@code refund_reference_required}), kept on the refund share and so in the audit trail.
+ * Ignored otherwise.
  */
 public record RecordReturnCommand(
     UUID saleUid,
@@ -26,11 +34,12 @@ public record RecordReturnCommand(
     PaymentMethod refundMethod,
     List<ReturnLineCommand> lines,
     String refundCurrency,
-    PaymentMethod cashRefundMethod) {
+    PaymentMethod cashRefundMethod,
+    String refundReference) {
 
   public RecordReturnCommand(
       UUID saleUid, String reason, PaymentMethod refundMethod, List<ReturnLineCommand> lines) {
-    this(saleUid, reason, refundMethod, lines, null, null);
+    this(saleUid, reason, refundMethod, lines, null, null, null);
   }
 
   public RecordReturnCommand(
@@ -39,6 +48,6 @@ public record RecordReturnCommand(
       PaymentMethod refundMethod,
       List<ReturnLineCommand> lines,
       String refundCurrency) {
-    this(saleUid, reason, refundMethod, lines, refundCurrency, null);
+    this(saleUid, reason, refundMethod, lines, refundCurrency, null, null);
   }
 }

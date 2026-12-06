@@ -2,6 +2,7 @@ package tz.co.pharmacy.modules.catalogue.application;
 
 import java.time.LocalDate;
 import java.util.UUID;
+import tz.co.pharmacy.modules.catalogue.domain.PriceList;
 import tz.co.pharmacy.modules.catalogue.persistence.PriceListRepository;
 
 /**
@@ -31,5 +32,20 @@ final class PlanStarts {
             .planByUid(planUid)
             .map(l -> l.isHeld() || (l.validOn(day) && !l.pricesOn(day)))
             .orElse(false);
+  }
+
+  /**
+   * Why the switched-on plan {@code l} does not price sales on {@code day}, for the till's picker:
+   * {@code HELD} (waiting for a manager), {@code STARTING} (its first day, not yet checked), {@code
+   * OUT_OF_DATES} (before its start or after its end); null when it prices them.
+   */
+  static String unavailable(PriceList l, LocalDate day) {
+    if (l.isHeld()) {
+      return "HELD";
+    }
+    if (l.validOn(day) && !l.pricesOn(day)) {
+      return "STARTING";
+    }
+    return l.pricesOn(day) ? null : "OUT_OF_DATES";
   }
 }

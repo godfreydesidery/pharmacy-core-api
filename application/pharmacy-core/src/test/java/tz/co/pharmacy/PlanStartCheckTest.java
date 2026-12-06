@@ -33,7 +33,7 @@ import tz.co.pharmacy.support.Staff;
  */
 class PlanStartCheckTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
   private static final String STAFF_PASSWORD = "Pharm#2026x-strong";
   private static final ZoneId DAR = ZoneId.of("Africa/Dar_es_Salaam");
 
@@ -177,6 +177,9 @@ class PlanStartCheckTest extends IntegrationTest {
             plan.formatted("Wholesale", "WHOLESALE", LocalDate.now(DAR), insulin, 55_000));
     assertThat(resave.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
     assertThat(startCheckOn(wholesale)).isEqualTo(LocalDate.now(DAR));
+    // The till's picker lists it, flagged: it does not price sales until checked.
+    assertThat(planFlag(wholesale, "available")).isEqualTo(false);
+    assertThat(planFlag(wholesale, "unavailableReason")).isEqualTo("STARTING");
     Api.eventually(
         () -> {
           runJob();
@@ -231,6 +234,11 @@ class PlanStartCheckTest extends IntegrationTest {
                 .expect(200)
                 .string("$.data.defaultPlan.name"))
         .isEqualTo("Normal Sale");
+    // The till's picker lists it flagged as held, so a cashier cannot pick it unknowingly.
+    assertThat(planFlag(wholesale, "available")).isEqualTo(false);
+    assertThat(planFlag(wholesale, "unavailableReason")).isEqualTo("HELD");
+    assertThat(planFlag(retail, "available")).isEqualTo(true);
+    assertThat(planFlag(retail, "unavailableReason")).isNull();
 
     // A held plan does not hold back a Normal raise either (QA-PRICE-3 leaves it out): its
     // release judges its prices again, against the Normal of that moment.
@@ -270,6 +278,7 @@ class PlanStartCheckTest extends IntegrationTest {
     Response priced = cashier.post("/api/v1/pos/prices", quote.formatted(clinic, "", insulin));
     assertThat(priced.expect(200).string("$.data[0].source")).isEqualTo("LIST");
     assertThat(priced.read("$.data[0].unitPrice", Double.class)).isEqualTo(55_000.0);
+    assertThat(planFlag(wholesale, "available")).isEqualTo(true);
     assertThat(tenantWide.post(release, null).expect(409).string("$.reason"))
         .isEqualTo("price_plan_not_held");
 
@@ -290,6 +299,18 @@ class PlanStartCheckTest extends IntegrationTest {
   // ------------------------------------------------------------------ helpers
 
   /** Drives the job the way JobRunsTest does: its scheduled method, on the bean's target. */
+  /** A field of the plan {@code uid} as the till's picker lists it (null when absent). */
+  private Object planFlag(String uid, String field) {
+    List<Object> values =
+        cashier
+            .get("/api/v1/pos/price-plans?customerUid=" + clinic)
+            .expect(200)
+            .json()
+            .read("$.data.plans[?(@.uid == '" + uid + "')]." + field);
+    assertThat(values).hasSize(1);
+    return values.get(0);
+  }
+
   private void runJob() {
     try {
       Object target = AopTestUtils.getUltimateTargetObject(context.getBean("planStartSchedule"));

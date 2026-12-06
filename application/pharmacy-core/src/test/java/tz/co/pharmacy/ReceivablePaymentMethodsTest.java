@@ -23,7 +23,7 @@ import tz.co.pharmacy.support.IntegrationTest;
  */
 class ReceivablePaymentMethodsTest extends IntegrationTest {
 
-  private static final String PASSWORD = "Admin#2026x-strong";
+  private static final String PASSWORD = "Mnazi#2026x-strong";
 
   private Api admin;
   private String customer;
