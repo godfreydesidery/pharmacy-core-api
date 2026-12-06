@@ -114,11 +114,12 @@ class StockCountsTest extends IntegrationTest {
                 .read("$.data[?(@.batchNumber == 'AM-1')].quantity", List.class))
         .containsExactly(46);
 
-    // The shortage reaches the books at cost: Dr 5100 stock losses 480 / Cr 1200 inventory 480
-    // (opening stock is not journalled; the opening-balances wizard covers that).
+    // The shortage reaches the books at cost: Dr 5100 stock losses 480 / Cr 1200 inventory 480.
+    // FRD-11 (6 Dec 2026): the opening stock, 9,000 at cost, was booked Dr 1200 / Cr 3050 first.
     Api.eventually(() -> balance(admin, "5100") != 0);
     assertThat(balance(admin, "5100")).isEqualTo(480.0);
-    assertThat(balance(admin, "1200")).isEqualTo(-480.0);
+    assertThat(balance(admin, "3050")).isEqualTo(9000.0);
+    assertThat(balance(admin, "1200")).isEqualTo(9000.0 - 480.0);
 
     // Posting twice, or recording on a posted count, is refused.
     assertThat(
@@ -167,7 +168,8 @@ class StockCountsTest extends IntegrationTest {
     counted(manager, first, "MOR-1", 21);
     Response controlled = post(manager, first, null).expect(403);
     assertThat(controlled.string("$.reason")).isEqualTo("approval_required");
-    assertThat(controlled.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
+    // Owner's decision of 6 Dec 2026: stock found of a controlled medicine is its own action.
+    assertThat(controlled.string("$.action")).isEqualTo("CONTROLLED_ADJUSTMENT");
     assertThat(controlled.read("$.amount", Double.class)).isEqualTo(100.0);
     assertThat(controlled.string("$.reference"))
         .startsWith(first.string("$.data.number"))

@@ -17,6 +17,12 @@ public final class ApprovalActions {
   /** A stock adjustment, destruction or stock-take loss, valued at cost, above the limit. */
   public static final String STOCK_WRITE_OFF = "STOCK_WRITE_OFF";
 
+  /**
+   * Stock of a controlled medicine added by an adjustment or found by a stock-take (owner's
+   * decision of 6 Dec 2026); a decrease is CONTROLLED_WRITE_OFF.
+   */
+  public static final String CONTROLLED_ADJUSTMENT = "CONTROLLED_ADJUSTMENT";
+
   /** Any stock written off or destroyed of a controlled medicine. */
   public static final String CONTROLLED_WRITE_OFF = "CONTROLLED_WRITE_OFF";
 
@@ -54,6 +60,7 @@ public final class ApprovalActions {
       Set.of(
           LATE_RETURN,
           VOUCHER_VOID,
+          CONTROLLED_ADJUSTMENT,
           CONTROLLED_WRITE_OFF,
           LATE_OPENING_STOCK,
           DEEP_DISCOUNT,

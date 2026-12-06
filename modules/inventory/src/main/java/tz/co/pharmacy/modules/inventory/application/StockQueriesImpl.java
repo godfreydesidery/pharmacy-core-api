@@ -193,7 +193,9 @@ class StockQueriesImpl implements StockQueries {
         jdbc.queryForMap(
             "select count(distinct b.id) filter (where b.expiry_date > ? and b.expiry_date <= ?)"
                 + " as expiring_soon,"
-                + " count(distinct b.id) filter (where b.expiry_date <= ?) as expired"
+                + " count(distinct b.id) filter (where b.expiry_date <= ?) as expired,"
+                + " count(distinct b.id) filter (where b.unit_cost = 0) as no_cost_batches,"
+                + " coalesce(sum(sl.quantity) filter (where b.unit_cost = 0), 0) as no_cost_quantity"
                 + " from inventory.stock_levels sl join inventory.batches b on b.id = sl.batch_id"
                 + " where sl.quantity > 0 and "
                 + expiryBranches,
@@ -206,7 +208,9 @@ class StockQueriesImpl implements StockQueries {
         number(expiry.get("expiring_soon")),
         number(expiry.get("expired")),
         Amounts.money((BigDecimal) figures.get("cost_value")),
-        Amounts.money((BigDecimal) figures.get("retail_value")));
+        Amounts.money((BigDecimal) figures.get("retail_value")),
+        number(expiry.get("no_cost_batches")),
+        number(expiry.get("no_cost_quantity")));
   }
 
   @Override

@@ -185,7 +185,9 @@ public class StatementsHandler {
       long products,
       long expired,
       BigDecimal costValue,
-      BigDecimal retailValue) {}
+      BigDecimal retailValue,
+      long noCostBatches,
+      long noCostQuantity) {}
 
   @GetMapping("/stock-valuation")
   @Access(scope = AccessScope.TENANT_OPTIONAL_BRANCH, permission = "reports.view")
@@ -200,7 +202,14 @@ public class StatementsHandler {
                 b -> {
                   StockSummaryView s = stock.summary(Set.of(b.uid()), days);
                   return new BranchStock(
-                      b.uid(), b.name(), s.products(), s.expired(), s.costValue(), s.retailValue());
+                      b.uid(),
+                      b.name(),
+                      s.products(),
+                      s.expired(),
+                      s.costValue(),
+                      s.retailValue(),
+                      s.noCostBatches(),
+                      s.noCostQuantity());
                 })
             .toList(),
         "Stock valuation retrieved");

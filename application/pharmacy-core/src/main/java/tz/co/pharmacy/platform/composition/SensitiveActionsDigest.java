@@ -132,6 +132,7 @@ class SensitiveActionsDigest {
           Map.entry("REFUND", "kurejesha fedha"),
           Map.entry("LATE_RETURN", "kurudisha bidhaa baada ya muda wa kurudisha"),
           Map.entry("STOCK_WRITE_OFF", "kufuta bidhaa"),
+          Map.entry("CONTROLLED_ADJUSTMENT", "kuongeza dawa inayodhibitiwa"),
           Map.entry("CONTROLLED_WRITE_OFF", "kufuta dawa inayodhibitiwa"),
           Map.entry("LATE_OPENING_STOCK", "bidhaa za mwanzo katika tawi lililokwisha kuuza"),
           Map.entry("VOUCHER", "vocha"),

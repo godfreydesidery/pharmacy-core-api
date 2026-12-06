@@ -14,8 +14,9 @@ import tz.co.pharmacy.support.IntegrationTest;
 
 /**
  * Receiving more of a batch at another cost (a wholesaler re-prices the same lot): the batch takes
- * the weighted average, and the ledger's inventory keeps matching the stock at cost, to the cent.
- * Found by the simulated market, where a 4% price rise made every pharmacy's books drift.
+ * the weighted average when it is a whole cent (else the receipt is refused), and the ledger's
+ * inventory keeps matching the stock at cost, to the cent. Found by the simulated market, where a
+ * 4% price rise made every pharmacy's books drift.
  */
 class BatchCostingTest extends IntegrationTest {
 
@@ -67,21 +68,25 @@ class BatchCostingTest extends IntegrationTest {
 
   private void receive(
       String product, String batch, int quantity, String unitCost, String invoice) {
-    till.post(
-            "/api/v1/goods-receipts",
-            """
+    receiveResponse(product, batch, quantity, unitCost, invoice).expect(201);
+  }
+
+  private Api.Response receiveResponse(
+      String product, String batch, int quantity, String unitCost, String invoice) {
+    return till.post(
+        "/api/v1/goods-receipts",
+        """
             {"supplierUid":"%s","supplierInvoiceNumber":"%s","lines":[
               {"productUid":"%s","batchNumber":"%s","expiryDate":"%s","quantity":%d,"unitCost":%s}]}
             """
-                .formatted(
-                    supplier,
-                    invoice,
-                    product,
-                    batch,
-                    LocalDate.now().plusYears(2),
-                    quantity,
-                    unitCost))
-        .expect(201);
+            .formatted(
+                supplier,
+                invoice,
+                product,
+                batch,
+                LocalDate.now().plusYears(2),
+                quantity,
+                unitCost));
   }
 
   private double batchCost(String product, String batch) {
@@ -123,15 +128,26 @@ class BatchCostingTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("an average between cents: the rounding is posted and the books still match")
-  void postsTheRounding() {
+  @DisplayName(
+      "an average between cents is refused (the owner's decision of 6 Dec 2026): nothing is rounded"
+          + " and the books still match")
+  void refusesAnInexactAverage() {
     String cream = product("Hydrocortisone Cream 1%", 100);
     receive(cream, "HC-2607", 3, "100", "INV-3");
-    receive(cream, "HC-2607", 4, "101", "INV-4");
 
-    // (300 + 404) / 7 = 100.571… → 100.57; the stock is worth 703.99, one cent below what was paid.
-    assertThat(batchCost(cream, "HC-2607")).isEqualTo(100.57);
-    assertThat(stockAtCost()).isEqualTo(703.99);
-    eventually(() -> Math.abs(ledgerInventory() - 703.99) < 0.001);
+    // (300 + 404) / 7 = 100.571…: not a whole cent, so the receipt is refused and names the batch.
+    Api.Response refused = receiveResponse(cream, "HC-2607", 4, "101", "INV-4").expect(422);
+    assertThat(refused.string("$.reason")).isEqualTo("receipt_cost_not_exact");
+    assertThat(refused.string("$.field")).isEqualTo("lines[0].batchNumber");
+    assertThat(refused.string("$.batch")).isEqualTo("HC-2607");
+    assertThat(refused.string("$.product")).isEqualTo("Hydrocortisone Cream 1%");
+    assertThat(refused.string("$.detail")).contains("another batch number");
+    assertThat(batchCost(cream, "HC-2607")).isEqualTo(100.0);
+
+    // Under another batch number it is received at its own cost: 300 + 404, to the cent.
+    receive(cream, "HC-2607B", 4, "101", "INV-4");
+    assertThat(batchCost(cream, "HC-2607B")).isEqualTo(101.0);
+    assertThat(stockAtCost()).isEqualTo(704.0);
+    eventually(() -> Math.abs(ledgerInventory() - 704.0) < 0.001);
   }
 }

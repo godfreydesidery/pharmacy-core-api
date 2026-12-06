@@ -18,6 +18,10 @@ import tz.co.pharmacy.modules.finance.ports.outbound.LedgerSources;
  * LedgerReactions and CreditReactions); documents worth nothing post no entry and are left out. A
  * voucher is named by its code masked to the last four characters, as in the voucher.issued event:
  * the code spends it (QA-SALES-5).
+ *
+ * <p>Opening stock is posted from 6 Dec 2026 (FRD-11): its movements are expected in the journal
+ * from the pharmacy's first posted one on, never before, so the opening stock recorded before that
+ * day (never posted, by the owner's decision) is not reported as unposted.
  */
 @Component
 class LedgerSourcesAdapter implements LedgerSources {
@@ -59,6 +63,14 @@ class LedgerSourcesAdapter implements LedgerSources {
         from inventory.movements m join inventory.batches b on b.uid = m.batch_uid
        where m.created_at >= ? and m.created_at < ? and m.type = 'ADJUSTMENT'
          and m.quantity_change <> 0 and b.unit_cost > 0
+      union all
+      select 'OPENING_STOCK', m.uid, m.product_name, m.branch_uid, m.created_at
+        from inventory.movements m join inventory.batches b on b.uid = m.batch_uid
+       where m.created_at >= ? and m.created_at < ? and m.type = 'OPENING'
+         and m.quantity_change <> 0 and b.unit_cost > 0
+         and m.created_at >= (select coalesce(min(o.created_at), 'infinity')
+                                from inventory.movements o join finance.journal_entries e
+                                  on e.source_uid = o.uid and e.source_type = 'OPENING_STOCK')
       union all
       select 'SALE_DEBIT_NOTE', uid, number, branch_uid, created_at from sales.debit_notes
        where created_at >= ? and created_at < ?
