@@ -11313,6 +11313,13 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "heldAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "heldReason" : {
+            "type" : "string"
+          },
           "name" : {
             "type" : "string"
           },
@@ -11739,6 +11746,13 @@
           },
           "customerUid" : {
             "format" : "uuid",
+            "type" : "string"
+          },
+          "heldAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "heldReason" : {
             "type" : "string"
           },
           "itemCount" : {
@@ -30730,6 +30744,63 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseGridRow"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No valid session (`unauthenticated`)."
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Problem"
+          }
+        },
+        "tags" : [ "pricing-handler" ],
+        "x-permission" : "catalogue.manage",
+        "x-scope" : "TENANT"
+      }
+    },
+    "/api/v1/pricing-plans/{plan}/release" : {
+      "post" : {
+        "description" : "**Access:** scope TENANT; permission `catalogue.manage`.",
+        "operationId" : "PricingHandler_release",
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/tenant"
+        }, {
+          "$ref" : "#/components/parameters/approval"
+        }, {
+          "in" : "path",
+          "name" : "plan",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePriceListView"
                 }
               }
             },

@@ -46,6 +46,7 @@ public class PricingHandler {
   private final tz.co.pharmacy.modules.insurance.ports.inbound.Insurance insurance;
   private final tz.co.pharmacy.modules.sales.ports.inbound.SaleService sales;
   private final tz.co.pharmacy.delivery.edge.Preconditions preconditions;
+  private final tz.co.pharmacy.modules.catalogue.ports.inbound.PlanHolds holds;
 
   @GetMapping("/price-lists")
   @Access(scope = AccessScope.TENANT, permission = "catalogue.view")
@@ -328,6 +329,19 @@ public class PricingHandler {
   @Access(scope = AccessScope.TENANT, permission = "catalogue.view")
   public ApiResponse<List<PricingService.PlanCard>> cards() {
     return ApiResponse.ok(pricing.planCards(), "Pricing plans retrieved");
+  }
+
+  /**
+   * Releases a plan held on its start date (the owner's decision of 6 Dec 2026): its prices more
+   * than the maximum discount below Normal Sale now need the DEEP_PRICE approval a save of the plan
+   * asks for (403 approval_required, the same reference and items), given by a manager who works at
+   * every branch (403 all_branches_required). A plan that is not held: 409 price_plan_not_held.
+   * Needs a person who works at every branch (403 all_branches_required).
+   */
+  @PostMapping("/pricing-plans/{plan}/release")
+  @Access(scope = AccessScope.TENANT, permission = "catalogue.manage")
+  public ApiResponse<PriceListView> release(@PathVariable UUID plan) {
+    return ApiResponse.ok(holds.release(plan), "Pricing plan released");
   }
 
   /**

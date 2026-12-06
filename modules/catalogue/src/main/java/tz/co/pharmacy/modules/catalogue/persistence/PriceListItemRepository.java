@@ -27,10 +27,12 @@ public interface PriceListItemRepository extends JpaRepository<PriceListItem, Lo
   /**
    * Per product of these: its lowest price in any switched-on plan in its dates on {@code day},
    * every quantity break (rows of product uid, price; QA-PRICE-3). A plan whose dates have passed
-   * or not started is left out (the owner's decision of 6 Dec 2026).
+   * or not started is left out (the owner's decision of 6 Dec 2026), and so is a held one: it
+   * prices nothing until it is released, and its release judges its prices again (api#151).
    */
   @Query(
       "select i.productUid, min(i.price) from PriceListItem i where i.priceList.active = true"
+          + " and i.priceList.heldAt is null"
           + " and (i.priceList.validFrom is null or i.priceList.validFrom <= :day)"
           + " and (i.priceList.validTo is null or i.priceList.validTo >= :day)"
           + " and i.productUid in :products group by i.productUid")

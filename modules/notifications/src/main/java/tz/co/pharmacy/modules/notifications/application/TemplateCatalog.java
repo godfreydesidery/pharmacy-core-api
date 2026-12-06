@@ -543,6 +543,32 @@ final class TemplateCatalog {
             "previousRate", "2650",
             "changePercent", "28.31",
             "link", "/finance/exchange-rates"));
+    define(
+        TemplateKeys.PRICE_PLAN_HELD,
+        new Default(
+            "Pricing plan held: {{planName}}",
+            "The pricing plan {{planName}} started on {{validFrom}}, and it was held: {{reason}}\n\n"
+                + "Until a manager approves its prices, sales do not use it; they take the prices"
+                + " they would without it. Open the pricing plans to release it (a manager who works"
+                + " at every branch approves) or change its prices.",
+            "Pricing plan {{planName}} is held: its prices need a manager's approval. Sales do not"
+                + " use it until it is released."),
+        new Default(
+            "Mpango wa bei umesimamishwa: {{planName}}",
+            "Mpango wa bei {{planName}} ulianza tarehe {{validFrom}}, na umesimamishwa: {{reason}}"
+                + "\n\nHadi meneja aidhinishe bei zake, mauzo hayautumii; yanachukua bei ambazo"
+                + " yangepata bila mpango huu. Fungua mipango ya bei kuuachilia (meneja anayefanya"
+                + " kazi katika matawi yote anaidhinisha) au ubadilishe bei zake.",
+            "Mpango wa bei {{planName}} umesimamishwa: bei zake zinahitaji idhini ya meneja. Mauzo"
+                + " hayautumii hadi uachiliwe."),
+        Map.of(
+            "planName", "Wholesale",
+            "validFrom", "7 Dec 2026",
+            "reason",
+                "On its first day, 1 price is past the maximum discount below Normal Sale: Insulin"
+                    + " pen (P00006): 30000.00, 50.00%. A manager must approve it.",
+            "count", 1,
+            "link", "/catalogue/pricing-plans"));
   }
 
   private TemplateCatalog() {}
