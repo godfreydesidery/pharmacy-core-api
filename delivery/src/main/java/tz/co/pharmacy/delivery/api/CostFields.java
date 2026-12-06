@@ -35,7 +35,12 @@ public final class CostFields {
           "netProfit",
           "margin",
           "marginPercent",
-          "purchases");
+          "purchases",
+          // Stock and receipt lines at cost 0 (owner's decision of 6 Dec 2026) say what was paid.
+          "noCost",
+          "noCostLines",
+          "noCostQuantity",
+          "noCostBatches");
 
   /** The export columns (by English header) that carry cost. */
   private static final Set<String> COLUMNS = Set.of("Cost", "Cost value", "Unit cost", "Profit");

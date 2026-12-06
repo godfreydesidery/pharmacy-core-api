@@ -91,13 +91,17 @@ class MoneyScaleTest extends IntegrationTest {
             .expect(201)
             .string("$.data.uid");
 
-    // Two receipts of one batch at 100 and 101 a unit: (300 + 404) / 7 = 100.57 → 101 shillings,
-    // whole; the stock is worth 707, 3 more than was paid, and the books post the 3.
+    // Two receipts of one batch at 100 and 101 a unit: (300 + 404) / 7 = 100.57, not a whole
+    // shilling, so the second is refused (the owner's decision of 6 Dec 2026: never rounded).
     receive(panadol, "PAN-2611", 3, 100, "UG-INV-1");
-    receive(panadol, "PAN-2611", 4, 101, "UG-INV-2");
-    assertThat(batchCost(panadol)).isEqualTo(101.0);
-    assertThat(stockAtCost()).isEqualTo(707.0);
-    eventually(() -> Math.abs(ledger("1200") - 707.0) < 0.001);
+    assertThat(
+            receiveResponse(panadol, "PAN-2611", 4, 101, "UG-INV-2").expect(422).string("$.reason"))
+        .isEqualTo("receipt_cost_not_exact");
+    // At 107: (300 + 428) / 7 = 104 shillings exactly; the stock is worth what was paid.
+    receive(panadol, "PAN-2611", 4, 107, "UG-INV-2");
+    assertThat(batchCost(panadol)).isEqualTo(104.0);
+    assertThat(stockAtCost()).isEqualTo(728.0);
+    eventually(() -> Math.abs(ledger("1200") - 728.0) < 0.001);
 
     // Three at 1,055 with 18% VAT in the price: the VAT is 3,165 × 18 / 118 = 482.80 → 483
     // (a TZS pharmacy keeps 482.80). Paid 3,200 in cash: change 35.
@@ -148,8 +152,8 @@ class MoneyScaleTest extends IntegrationTest {
     assertThat(money(trial, "$.data.totalDebit")).isEqualTo(money(trial, "$.data.totalCredit"));
     assertWhole(List.of(trial.json().read("$.data.totalDebit", Object.class)), "trial balance");
 
-    assertThat(stockAtCost()).isEqualTo(5 * 101.0);
-    eventually(() -> Math.abs(ledger("1200") - 5 * 101.0) < 0.001);
+    assertThat(stockAtCost()).isEqualTo(5 * 104.0);
+    eventually(() -> Math.abs(ledger("1200") - 5 * 104.0) < 0.001);
     double vatKept = ledger("2100");
     assertThat(vatKept).isEqualTo(Math.rint(vatKept)).isPositive().isLessThan(483.0);
     assertThat(admin.get("/api/v1/finance/reconciliation").expect(200).body())
@@ -168,21 +172,25 @@ class MoneyScaleTest extends IntegrationTest {
   }
 
   private void receive(String product, String batch, int quantity, int unitCost, String invoice) {
-    till.post(
-            "/api/v1/goods-receipts",
-            """
+    receiveResponse(product, batch, quantity, unitCost, invoice).expect(201);
+  }
+
+  private Response receiveResponse(
+      String product, String batch, int quantity, int unitCost, String invoice) {
+    return till.post(
+        "/api/v1/goods-receipts",
+        """
             {"supplierUid":"%s","supplierInvoiceNumber":"%s","lines":[
               {"productUid":"%s","batchNumber":"%s","expiryDate":"%s","quantity":%d,"unitCost":%d}]}
             """
-                .formatted(
-                    supplier,
-                    invoice,
-                    product,
-                    batch,
-                    LocalDate.now().plusYears(2),
-                    quantity,
-                    unitCost))
-        .expect(201);
+            .formatted(
+                supplier,
+                invoice,
+                product,
+                batch,
+                LocalDate.now().plusYears(2),
+                quantity,
+                unitCost));
   }
 
   private double batchCost(String product) {

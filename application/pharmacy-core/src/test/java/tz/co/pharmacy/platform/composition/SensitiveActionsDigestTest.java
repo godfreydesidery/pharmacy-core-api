@@ -120,6 +120,7 @@ class SensitiveActionsDigestTest {
             "REFUND",
             "LATE_RETURN",
             "STOCK_WRITE_OFF",
+            "CONTROLLED_ADJUSTMENT",
             "CONTROLLED_WRITE_OFF",
             "LATE_OPENING_STOCK",
             "VOUCHER",

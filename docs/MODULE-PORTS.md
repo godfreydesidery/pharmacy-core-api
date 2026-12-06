@@ -769,6 +769,7 @@ The default chart of accounts:
 | 2000 | Accounts Payable | LIABILITY |
 | 2100 | Tax Payable | LIABILITY |
 | 3000 | Owner's Equity | EQUITY |
+| 3050 | Opening Balance Equity | EQUITY |
 | 4000 | Sales Revenue | REVENUE |
 | 4100 | Sales Returns | REVENUE |
 | 5000 | Cost of Goods Sold | EXPENSE |
@@ -1356,4 +1357,66 @@ record ReceivePaymentCommand(UUID customerUid, BigDecimal amount, String method,
 // finance
 void Ledger.postVoucherReissued(UUID voucherUid, String code, String replacedCode, UUID branchUid, LocalDate date,
   BigDecimal balance);   // source VOUCHER, the new voucher's uid: Dr 2300 / Cr 2300 (2300 unchanged)
+## R5 stock (6 Dec 2026): the owner's stock decisions and edge hardening
+
+No migrations. New members are added at the end of their records.
+
+```java
+// inventory: StockService.receive / openingStock (every receive path: a goods receipt, opening stock, an import)
+//   Stock received into a batch already held takes the weighted average only when it is exact in minor units
+//   (Batch.averagedWith(held, quantity, value, scale) -> Optional, CostShare.average). Otherwise:
+//     - a batch number given by the user: 422 receipt_cost_not_exact, field batchNumber,
+//       members batch, product, batchUnitCost ("... Receive them under another batch number.");
+//     - the implicit batch "-" (a product without batches of its own): the units go to a batch of their own named
+//       after the receipt's reference (the GRN number), itself refused when held at a cost that does not average.
+//   A new or empty batch whose value does not share evenly over the units (a foreign-currency receipt) keeps the
+//   exact share; the remainder unit(s) go to batch "<batch>-R" (as break bulk does), never rounded.
+//   No rounding gain or loss is ever posted from a receipt (BatchCostAveraged.rounding is always 0).
+//   Cost-0 lines are allowed (bonus stock); they are flagged, not refused (decision 2).
+// StockSummaryView += long noCostBatches, long noCostQuantity   // batches held at cost 0 and their units
+// adjust: an increase of a controlled medicine needs CONTROLLED_ADJUSTMENT (always); a decrease keeps
+//   CONTROLLED_WRITE_OFF. StockControls.approveChange(controlled, increase, value, reference).
+// StockCounts.post: a controlled gain needs CONTROLLED_ADJUSTMENT, a controlled loss CONTROLLED_WRITE_OFF; a count
+//   with both needs both (one X-Approval header, two tokens).
+// events
+record OpeningStockRecorded(EventMetadata metadata, UUID productUid, String productName, UUID batchUid,
+  String batchNumber, int quantity, BigDecimal unitCost, BigDecimal value, UUID movementUid)
+  implements DomainEvent {}   // "stock.opening_recorded", after an OPENING movement worth more than 0
+
+// purchasing
+// ReceiptLineView += boolean noCost                       // unit cost 0
+// GoodsReceiptView += int noCostLines, int noCostQuantity
+// reports: GET /reports/stock-valuation, per branch += noCostBatches, noCostQuantity
+// (the no-cost members are cost fields: hidden without inventory.cost, CostFields.NAMES)
+
+// catalogue: PackagingService
+//   unitsPerPack above pharmacy.catalogue.max-units-per-pack (10000, PHARMACY_MAX_UNITS_PER_PACK):
+//   422 units_per_pack_too_large, field unitsPerPack, members maxUnitsPerPack, unitsPerPack.
+//   Every change of a pack link is audited: PACK_LINK_CHANGED (entity PackLink, before null on create; before and
+//   after hold packProductUid, packProduct "<name> (<sku>)", unitProductUid, unitProduct, unitsPerPack; nothing
+//   when unchanged) and PACK_LINK_REMOVED. Links already above the cap stay as they are.
+
+// platform.approval: ApprovalActions.CONTROLLED_ADJUSTMENT (in ALWAYS). Granted by approvals.grant as the others.
+
+// finance (FRD-11, #138): opening stock is booked
+// Postings.openingStock(value): Dr 1200 Inventory / Cr 3050 Opening Balance Equity, at the batch cost.
+void Ledger.postOpeningStock(UUID movementUid, String reference, UUID branchUid, LocalDate date, BigDecimal value);
+//   source type OPENING_STOCK, source uid the movement, number "OPN-<uid>"; LedgerReactions on OpeningStockRecorded.
+// Postings.opening(..., BigDecimal inventoryBooked): the opening balances' inventory first clears what 3050 holds
+//   (Dr 3050 up to its balance), and only the rest is Dr 1200, so stock booked line by line is not counted twice.
+// LedgerSources (reconciliation): OPENING_STOCK movements are expected to be posted from the pharmacy's first
+//   posted one onwards; older ones (before this release) are not reported as unposted. No backfill.
+// Ledger health: the daily balances still equal the journal; the opening stock recorded before this release
+//   stays outside the ledger (a known gap; read-only query in OwnerStockDecisionsTest.OWNER_GAP_QUERY).
+
+// delivery.edge (QA-AUTH-10 #124, QA-OPS-5 #85)
+@Component class TrustedProxies {   // pharmacy.edge.trusted-proxies (default "private"), pharmacy.edge.client-ip-header
+  boolean trusts(String address); boolean secure(HttpServletRequest request); }
+// ClientAddress.of(request, trusted): headers only from a trusted peer; X-Real-IP only in X-Real-IP mode;
+//   X-Forwarded-For from the right, skipping trusted hops.
+// SecurityHeaders: Strict-Transport-Security: max-age=31536000; includeSubDomains on HTTPS responses only
+//   (TLS, or X-Forwarded-Proto: https from a trusted proxy).
+// access: PUT /api/v1/payment-methods needs a recent sign-in (stepUp, 403 reauthentication_required, QA-AUTH-8 #102).
+// access: Passwords refuses long common passwords too (common_password): a repeated piece, a common word or keyboard
+//   walk with digits or symbols around it, after leet mapping (passwordpassword, Password1234567, qwertyuiop12345).
 ```

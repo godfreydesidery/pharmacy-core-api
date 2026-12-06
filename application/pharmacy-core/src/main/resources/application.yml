@@ -79,7 +79,7 @@ pharmacy:
     # info.version in the OpenAPI document and in /actuator/info. The major version is the one in
     # the path (/api/v1); the minor goes up with each additive change to the contract (new routes,
     # members, headers), the patch with fixes that change no contract. Breaking changes need /api/v2.
-    version: 1.10.0
+    version: 1.11.0
   audit:
     # OPS-18: the nightly audit-partitions job moves entries trapped in the default partition into
     # their months itself (audit.repair_default_partition()); off, it alerts and the runbook says
@@ -201,6 +201,19 @@ pharmacy:
     # Revocations (sign-out, a member changed, a pharmacy suspended or closed) evict at once on
     # every instance; anything else is seen within this time.
     access-cache-seconds: ${PHARMACY_EDGE_ACCESS_CACHE_SECONDS:30}
+    # QA-AUTH-10, QA-OPS-5: the proxies whose forwarding headers are believed. The client address
+    # (sign-in records, the per-address limits) is read from X-Real-IP / X-Forwarded-For, and HTTPS
+    # from X-Forwarded-Proto, only when the connection comes from one of these: IP addresses or
+    # CIDR blocks, comma-separated, or "private" for every loopback, private (RFC 1918, fc00::/7),
+    # link-local and shared (100.64.0.0/10) address. "private" is right on Railway, whose edge and
+    # private network reach the API from such addresses and overwrite X-Real-IP. On AWS set the
+    # VPC's CIDR (the ALB's subnets) and PHARMACY_EDGE_CLIENT_IP_HEADER=X-Forwarded-For: the ALB
+    # passes a client's own X-Real-IP through. Empty trusts no proxy (the connection's address).
+    trusted-proxies: ${PHARMACY_EDGE_TRUSTED_PROXIES:private}
+    # Which header names the client: X-Real-IP (set by Railway's edge; X-Forwarded-For is read when
+    # it is missing) or X-Forwarded-For (read from the right, the first hop that is not a trusted
+    # proxy).
+    client-ip-header: ${PHARMACY_EDGE_CLIENT_IP_HEADER:X-Real-IP}
   bootstrap:
     # The first root administrator, created at start when none exists (then change the password).
     root-name: ${PHARMACY_ROOT_NAME:Root Administrator}
@@ -208,6 +221,10 @@ pharmacy:
     root-password: ${PHARMACY_ROOT_PASSWORD:}
   seed:
     demo: ${PHARMACY_SEED_DEMO:false}
+  catalogue:
+    # QA-STOCK-3 (owner's decision of 6 Dec 2026): the most units a pack link may open one pack
+    # into; more is 422 units_per_pack_too_large. Existing links above it are left as they are.
+    max-units-per-pack: ${PHARMACY_MAX_UNITS_PER_PACK:10000}
   tenancy:
     # A new pharmacy starts with "require an open shift to sell" on (owner's decision, 23 Nov 2026);
     # its admin can turn it off in Settings. Existing pharmacies keep theirs.

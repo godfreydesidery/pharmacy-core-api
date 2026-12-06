@@ -87,7 +87,8 @@ final class PurchasingViews {
                         line.getLineTotal(),
                         baseUnitCost(line.getUnitCost(), receipt.getExchangeRate()),
                         baseValue(line.getLineTotal(), receipt.getExchangeRate()),
-                        line.getSerialNumbers()))
+                        line.getSerialNumbers(),
+                        line.getUnitCost().signum() == 0))
             .toList(),
         receipt.getCreatedAt(),
         receipt.getCreatedBy(),
@@ -95,6 +96,11 @@ final class PurchasingViews {
         receipt.getExchangeRate().stripTrailingZeros(),
         receipt.getBaseTotal(),
         receipt.getVatTotal() == null ? Amounts.ZERO : receipt.getVatTotal(),
-        receipt.getBaseVatTotal() == null ? Amounts.ZERO : receipt.getBaseVatTotal());
+        receipt.getBaseVatTotal() == null ? Amounts.ZERO : receipt.getBaseVatTotal(),
+        (int) receipt.getLines().stream().filter(line -> line.getUnitCost().signum() == 0).count(),
+        receipt.getLines().stream()
+            .filter(line -> line.getUnitCost().signum() == 0)
+            .mapToInt(line -> line.getQuantity())
+            .sum());
   }
 }

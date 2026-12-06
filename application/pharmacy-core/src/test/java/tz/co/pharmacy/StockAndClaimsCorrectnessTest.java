@@ -349,7 +349,8 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
 
     receive(metformin, "MET-1", firstExpiry, 10, "200", null);
     // 4 leave for Arusha and stay in transit while more of the lot arrives at another cost: the
-    // average counts them, (2,000 + 1,260.06) / 16 → 203.75.
+    // average counts them, (2,000 + 1,260) / 16 = 203.75. At 210.01 it would fall between two
+    // cents (203.7537…): refused, never rounded (owner's decision of 6 Dec 2026).
     hq.post(
             "/api/v1/transfers",
             """
@@ -357,15 +358,21 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
             """
                 .formatted(second, metformin))
         .expect(201);
-    receive(metformin, "MET-1", firstExpiry, 6, "210.01", null);
+    assertThat(
+            receiveResponse(metformin, "MET-1", firstExpiry, 6, "210.01")
+                .expect(422)
+                .string("$.reason"))
+        .isEqualTo("receipt_cost_not_exact");
+    receive(metformin, "MET-1", firstExpiry, 6, "210", null);
     assertThat(batchCost(metformin, "MET-1")).isEqualTo(203.75);
     booksMatch("a receipt averaged with units in transit");
 
     Response sale = sell(metformin, 2, 1_000);
     booksMatch("a sale");
-    // The lot is re-priced again; the return comes back at 203.75 into a batch now at 210.66.
-    receive(metformin, "MET-1", firstExpiry, 5, "230", null);
-    assertThat(batchCost(metformin, "MET-1")).isEqualTo(210.66);
+    // The lot is re-priced again; the return comes back at 203.75 into a batch now at 210.70:
+    // (14 × 203.75 + 5 × 230.16) / 19 = 210.70 exactly.
+    receive(metformin, "MET-1", firstExpiry, 5, "230.16", null);
+    assertThat(batchCost(metformin, "MET-1")).isEqualTo(210.70);
     booksMatch("a second re-pricing");
     hq.post(
             "/api/v1/sales/" + sale.string("$.data.uid") + "/returns",
@@ -376,12 +383,15 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
         .expect(201);
     booksMatch("a return restocked at the newer cost");
 
-    // A dollar invoice: 7 at USD 0.37 and 2,650.1234 costs 980.5457 each, kept as 980.55.
+    // A dollar invoice: 7 at USD 0.37 and 2,650.1234 is worth 6,863.82, which 7 units do not
+    // share evenly: 4 at 980.55 and 3 at 980.54 (batch MET-2-R), exactly the value, nothing posted.
     receive(metformin, "MET-2", LocalDate.now().plusMonths(20), 7, "0.37", "2650.1234");
+    assertThat(batchCost(metformin, "MET-2")).isEqualTo(980.55);
+    assertThat(batchCost(metformin, "MET-2-R")).isEqualTo(980.54);
     booksMatch("a dollar receipt");
 
     // Repacked twice into the same own-pack batch, three tablets a pack as its pack link says
-    // (FRD-2: a repack follows its recipe exactly): 3 × 210.66 = 631.98 a pack.
+    // (FRD-2: a repack follows its recipe exactly): 3 × 210.70 = 632.10 a pack.
     admin
         .put(
             "/api/v1/pack-links",
@@ -390,7 +400,7 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
         .expect(200);
     repack(metformin, 3, packs, 1, firstExpiry);
     repack(metformin, 6, packs, 2, firstExpiry);
-    assertThat(batchCost(packs, "PK-1")).isEqualTo(631.98);
+    assertThat(batchCost(packs, "PK-1")).isEqualTo(632.10);
     booksMatch("two repacks into one batch");
 
     // A stock-take with a sale in the middle and one tablet really missing.
@@ -419,38 +429,46 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
   void breakBulkMovesValueExactly() {
     LocalDate expiry = LocalDate.now().plusMonths(12);
     String pack = product("Amoxicillin pack", 3_000, 1_500);
-    String units = product("Amoxicillin unit", 1, 0);
     String strips = product("Amoxicillin strip", 400, 0);
     String pen = product("Insulin pen", 60_000, 40_000);
     String insulin = product("Insulin unit", 1, 0);
+    String swabs = product("Swab pack", 100, 50);
+    String swab = product("Swab", 1, 0);
+    String gauze = product("Gauze pack", 300, 150);
+    String gauzeUnit = product("Gauze square", 1, 0);
     receive(pack, "AMX-P", expiry, 4, "1500", null);
     receive(pen, "PEN-1", expiry, 1, "40000", null);
+    receive(swabs, "SWB-1", expiry, 1, "50", null);
+    receive(gauze, "GZ-1", expiry, 2, "150", null);
     booksMatch("the receipts");
     BigDecimal stockBefore = stockAtCost();
     int adjustmentsBefore = journalEntries("STOCK_ADJUSTMENT");
 
-    // The issue's examples at half a cent a unit: one pen into 8,000,000 units (40,000 booked
-    // before) and one pack into 300,000 (1,500 booked before) are refused; nothing moves.
-    packLink(pen, insulin, 8_000_000);
-    Response penRefused = breakBulk(pen, 1, insulin, 8_000_000, null).expect(422);
-    assertThat(penRefused.string("$.reason")).isEqualTo("output_cost_below_minor_unit");
-    packLink(pack, units, 300_000);
-    assertThat(breakBulk(pack, 1, units, 300_000, null).expect(422).string("$.reason"))
-        .isEqualTo("output_cost_below_minor_unit");
-    assertThat(onHand(pen)).isEqualTo(1);
-    assertThat(onHand(insulin)).isZero();
-    assertThat(onHand(pack)).isEqualTo(4);
+    // The issue's examples (one pen into 8,000,000 units, one pack into 300,000) can no longer be
+    // set up: a pack link holds at most 10,000 units (the owner's decision of 6 Dec 2026).
+    assertThat(packLinkResponse(pen, insulin, 8_000_000).expect(422).string("$.reason"))
+        .isEqualTo("units_per_pack_too_large");
+    assertThat(packLinkResponse(pack, strips, 300_000).expect(422).string("$.reason"))
+        .isEqualTo("units_per_pack_too_large");
+
+    // Half a cent a unit: one pack of swabs worth 50 into 10,000 swabs is refused; nothing moves.
+    packLink(swabs, swab, 10_000);
+    Response swabsRefused = breakBulk(swabs, 1, swab, 10_000, null).expect(422);
+    assertThat(swabsRefused.string("$.reason")).isEqualTo("output_cost_below_minor_unit");
+    assertThat(onHand(swabs)).isEqualTo(1);
+    assertThat(onHand(swab)).isZero();
     assertThat(stockAtCost()).isEqualByComparingTo(stockBefore);
 
-    // 1,500 into 100,000 units, 0.015 each (500 booked before): half at 0.01 and half at 0.02,
-    // worth exactly the 1,500 the pack is no longer worth.
-    packLink(pack, units, 100_000);
-    breakBulk(pack, 1, units, 100_000, null).expect(201);
-    assertThat(onHand(units)).isEqualTo(100_000);
-    assertThat(valueHeld(units)).isEqualByComparingTo("1500.00");
-    assertThat(valueHeld(pack)).isEqualByComparingTo("4500.00");
+    // 150 into 10,000 squares, 0.015 each: half at 0.01 and half at 0.02, worth exactly the 150
+    // the pack is no longer worth.
+    packLink(gauze, gauzeUnit, 10_000);
+    breakBulk(gauze, 1, gauzeUnit, 10_000, null).expect(201);
+    assertThat(onHand(gauzeUnit)).isEqualTo(10_000);
+    assertThat(valueHeld(gauzeUnit)).isEqualByComparingTo("150.00");
+    assertThat(valueHeld(gauze)).isEqualByComparingTo("150.00");
+    assertThat(stockAtCost()).isEqualByComparingTo(stockBefore);
 
-    // 1,500 into 7 strips (0.03 booked before): 4 at 214.29 and 3 at 214.28, exactly 1,500.
+    // 1,500 into 7 strips: 4 at 214.29 and 3 at 214.28, exactly 1,500.
     packLink(pack, strips, 7);
     Response seven = breakBulk(pack, 1, strips, 7, null).expect(201);
     assertThat(seven.read("$.data.outputQuantity", Integer.class)).isEqualTo(7);
@@ -465,7 +483,7 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
     // output never re-costs held stock by rounding.
     Response uneven = breakBulk(pack, 1, strips, 7, main).expect(422);
     assertThat(uneven.string("$.reason")).isEqualTo("output_cost_not_exact");
-    assertThat(onHand(pack)).isEqualTo(2);
+    assertThat(onHand(pack)).isEqualTo(3);
 
     // A later receipt posts; by then any rounding the break bulks posted would show. None did: the
     // ledger's inventory still equals the stock at cost, and no gain or loss line was posted.
@@ -476,12 +494,14 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
   }
 
   private void packLink(String pack, String unit, int unitsPerPack) {
-    admin
-        .put(
-            "/api/v1/pack-links",
-            "{\"packProductUid\":\"%s\",\"unitProductUid\":\"%s\",\"unitsPerPack\":%d}"
-                .formatted(pack, unit, unitsPerPack))
-        .expect(200);
+    packLinkResponse(pack, unit, unitsPerPack).expect(200);
+  }
+
+  private Response packLinkResponse(String pack, String unit, int unitsPerPack) {
+    return admin.put(
+        "/api/v1/pack-links",
+        "{\"packProductUid\":\"%s\",\"unitProductUid\":\"%s\",\"unitsPerPack\":%d}"
+            .formatted(pack, unit, unitsPerPack));
   }
 
   private Response breakBulk(String pack, int packs, String unit, int made, String batchNumber) {
@@ -588,6 +608,24 @@ class StockAndClaimsCorrectnessTest extends IntegrationTest {
                     cost,
                     currency))
         .expect(201);
+  }
+
+  private Response receiveResponse(
+      String product, String batch, LocalDate expiry, int quantity, String cost) {
+    return hq.post(
+        "/api/v1/goods-receipts",
+        """
+        {"supplierUid":"%s","supplierInvoiceNumber":"%s","lines":[
+          {"productUid":"%s","batchNumber":"%s","expiryDate":"%s","quantity":%d,"unitCost":%s}]}
+        """
+            .formatted(
+                supplier,
+                "INV-" + UUID.randomUUID().toString().substring(0, 8),
+                product,
+                batch,
+                expiry,
+                quantity,
+                cost));
   }
 
   private Response sell(String product, int quantity, int cash) {

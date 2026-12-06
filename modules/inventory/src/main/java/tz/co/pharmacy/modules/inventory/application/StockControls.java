@@ -110,6 +110,19 @@ class StockControls {
   }
 
   /**
+   * As {@link #approveWriteOff}, for a change that may add stock: a controlled medicine's increase
+   * needs CONTROLLED_ADJUSTMENT (owner's decision of 6 Dec 2026), its decrease
+   * CONTROLLED_WRITE_OFF, other stock either way STOCK_WRITE_OFF above the limit.
+   */
+  Optional<Approver> approveChange(
+      boolean controlled, boolean increase, BigDecimal value, String reference) {
+    if (controlled && increase) {
+      return approve(ApprovalActions.CONTROLLED_ADJUSTMENT, value, reference);
+    }
+    return approveWriteOff(controlled, value, reference);
+  }
+
+  /**
    * QA-STOCK-2: what {@code units} of {@code batch} added or taken off are worth for deciding their
    * approval: {@code units} × {@link #approvalUnitValue}. Only the approval is judged on it; the
    * books still post the change at the batch's own cost.

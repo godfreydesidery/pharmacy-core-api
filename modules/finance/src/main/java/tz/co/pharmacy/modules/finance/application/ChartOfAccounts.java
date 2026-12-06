@@ -41,6 +41,8 @@ class ChartOfAccounts {
           new Seed("2100", "Tax Payable", AccountType.LIABILITY),
           new Seed("2300", "Vouchers Outstanding", AccountType.LIABILITY),
           new Seed("3000", "Owner's Equity", AccountType.EQUITY),
+          // FRD-11: opening stock as it is recorded, until the opening balances move it to 3000.
+          new Seed("3050", "Opening Balance Equity", AccountType.EQUITY),
           new Seed("4000", "Sales Revenue", AccountType.REVENUE),
           new Seed("4100", "Sales Returns", AccountType.REVENUE),
           new Seed("4200", "Forfeited Vouchers", AccountType.REVENUE),

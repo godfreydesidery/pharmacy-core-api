@@ -101,6 +101,29 @@ logged at ERROR with the stable prefix **`JOB_FAILED`**:
 | `PHARMACY_MAX_IN_FLIGHT` / `PHARMACY_MAX_IN_FLIGHT_WAIT_MS` | `100` / `250` | Requests in progress per instance, see above |
 | `PHARMACY_ASYNC_THREADS` / `PHARMACY_ASYNC_QUEUE` | `8` / `10000` | The async reactions' pool. Keep the threads under half of `PHARMACY_DB_POOL_SIZE` |
 | `PHARMACY_EDGE_ACCESS_CACHE_SECONDS` | `30` | The edge's access cache. `0` turns it off |
+| `PHARMACY_EDGE_TRUSTED_PROXIES` | the VPC's CIDR, e.g. `10.20.0.0/16` | The proxies whose forwarding headers (`X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`) are believed: IP addresses and CIDR blocks separated by commas, or `private` (every loopback, RFC 1918, IPv6 unique local, link-local and 100.64.0.0/10 address). Default `private` (Railway). See "Trusted proxies" below |
+| `PHARMACY_EDGE_CLIENT_IP_HEADER` | `X-Forwarded-For` | Where the client's address is read: `X-Real-IP` (default, Railway's edge writes it) or `X-Forwarded-For` (the ALB appends to it and passes a client's `X-Real-IP` through untouched, so on AWS it must be `X-Forwarded-For`) |
+| `PHARMACY_MAX_UNITS_PER_PACK` | `10000` | The largest pack link (units of the unit product in one pack); a larger one is 422 `units_per_pack_too_large` |
+
+**Trusted proxies (QA-AUTH-10, QA-OPS-5)**
+
+The API reads the client's address (sign-in records, the per-address limits) and whether the request
+came over HTTPS (the HSTS header) from forwarding headers only when the connection comes from a
+trusted proxy. A connection from anywhere else is taken as it is, whatever its headers say.
+
+| Where | `PHARMACY_EDGE_TRUSTED_PROXIES` | `PHARMACY_EDGE_CLIENT_IP_HEADER` | Why |
+|---|---|---|---|
+| Railway (today) | unset (`private`) | unset (`X-Real-IP`) | Railway's edge and its private network (the web app passing `/api` on) reach the API from private addresses; the edge writes `X-Real-IP`, replacing any copy a client sent |
+| AWS behind an ALB | the VPC's CIDR (or the ALB's subnets), e.g. `10.20.0.0/16` | `X-Forwarded-For` | The ALB connects from its subnets' addresses and appends the client to `X-Forwarded-For` (keep the ALB's `routing.http.xff_header_processing.mode` at `append`, the default); it passes a client's `X-Real-IP` through, so that header must not be read. `X-Forwarded-For` is read from the right, skipping trusted hops |
+| Local, no proxy | `private` or empty | either | With an empty list no header is believed |
+
+HSTS (`Strict-Transport-Security: max-age=31536000; includeSubDomains`) is sent on HTTPS
+responses: when the connection is TLS, or a trusted proxy says `X-Forwarded-Proto: https` (the
+ALB's HTTPS listener and Railway's edge both do). Plain HTTP responses carry none.
+
+Railway still serves the API on its own public domain (`*.up.railway.app`) beside the web app's
+`/api`. Removing that public domain, so that the API is reached only through the web app, is an
+infrastructure change (Railway settings), not done by the API.
 
 **Database (RDS PostgreSQL)**
 

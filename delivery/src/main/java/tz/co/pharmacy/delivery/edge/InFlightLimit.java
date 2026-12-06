@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -46,6 +47,7 @@ public class InFlightLimit extends OncePerRequestFilter {
   private final long waitMillis;
   private final long retryAfterSeconds;
   private final Counter refused;
+  private TrustedProxies trustedProxies = TrustedProxies.DEFAULT;
 
   public InFlightLimit(
       @Value("${pharmacy.edge.max-in-flight:100}") int limit,
@@ -76,6 +78,12 @@ public class InFlightLimit extends OncePerRequestFilter {
     return !path.startsWith("/api") || EdgeFilter.STREAM_PATH.equals(path);
   }
 
+  /** The proxies whose X-Forwarded-Proto says a refusal went out over HTTPS (#85). */
+  @Autowired(required = false)
+  void trustedProxies(TrustedProxies trustedProxies) {
+    this.trustedProxies = trustedProxies;
+  }
+
   @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -91,7 +99,7 @@ public class InFlightLimit extends OncePerRequestFilter {
               ? given
               : UUID.randomUUID().toString();
       response.setHeader(EdgeFilter.CORRELATION_HEADER, correlationId);
-      SecurityHeaders.apply(request, response);
+      SecurityHeaders.apply(request, response, trustedProxies);
       Problems.write(
           response,
           Refusal.unavailable(

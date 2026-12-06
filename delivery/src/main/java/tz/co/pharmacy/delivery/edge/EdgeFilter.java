@@ -62,6 +62,9 @@ public class EdgeFilter extends OncePerRequestFilter {
   /** The request attribute holding the authenticated {@link Principal}, if any. */
   public static final String PRINCIPAL = EdgeFilter.class.getName() + ".principal";
 
+  /** The request attribute holding the client's address, read behind the trusted proxies. */
+  static final String CLIENT_ADDRESS = EdgeFilter.class.getName() + ".clientAddress";
+
   /** The public sign-in routes, throttled per client IP. */
   static final String AUTH_PREFIX = "/api/v1/auth/";
 
@@ -78,6 +81,7 @@ public class EdgeFilter extends OncePerRequestFilter {
   private final EdgeAccessCache accessCache;
   private final tz.co.pharmacy.modules.tenancy.ports.inbound.SettingsService settings;
   private final TransactionTemplate reads;
+  private final TrustedProxies trustedProxies;
   private final int authRequestsPerMinute;
   private final String apiVersion;
 
@@ -93,9 +97,11 @@ public class EdgeFilter extends OncePerRequestFilter {
       EdgeAccessCache accessCache,
       tz.co.pharmacy.modules.tenancy.ports.inbound.SettingsService settings,
       PlatformTransactionManager transactions,
+      TrustedProxies trustedProxies,
       @Value("${pharmacy.edge.auth-requests-per-minute:20}") int authRequestsPerMinute,
       @Value("${pharmacy.api.version}") String apiVersion) {
     this.apiVersion = apiVersion;
+    this.trustedProxies = trustedProxies;
     this.fairShare = fairShare;
     this.accessCache = accessCache;
     this.settings = settings;
@@ -172,14 +178,16 @@ public class EdgeFilter extends OncePerRequestFilter {
     String correlationId = correlationId(request);
     response.setHeader(CORRELATION_HEADER, correlationId);
     response.setHeader(VERSION_HEADER, apiVersion);
-    SecurityHeaders.apply(request, response);
+    SecurityHeaders.apply(request, response, trustedProxies);
+    request.setAttribute(CLIENT_ADDRESS, ClientAddress.of(request, trustedProxies));
     MDC.put("correlationId", correlationId);
     Frame root = null;
     try {
       // STD-22: every audit entry of this request notes its client address, user agent and,
       // once the bearer token is checked, its session.
       RequestOrigin.enter(
-          new RequestOrigin(ClientAddress.of(request), request.getHeader("User-Agent"), null));
+          new RequestOrigin(
+              ClientAddress.of(request, trustedProxies), request.getHeader("User-Agent"), null));
       tz.co.pharmacy.platform.approval.ApprovalContext.enter(
           request.getHeader(tz.co.pharmacy.platform.approval.Approvals.HEADER));
       tz.co.pharmacy.platform.kernel.Warnings.enter();
@@ -420,7 +428,10 @@ public class EdgeFilter extends OncePerRequestFilter {
     }
     rateLimiter
         .acquire(
-            "auth:" + ClientAddress.of(request), authRequestsPerMinute, AUTH_WINDOW, Instant.now())
+            "auth:" + ClientAddress.of(request, trustedProxies),
+            authRequestsPerMinute,
+            AUTH_WINDOW,
+            Instant.now())
         .ifPresent(
             seconds -> {
               throw Refusal.tooManyRequests(
@@ -496,8 +507,10 @@ public class EdgeFilter extends OncePerRequestFilter {
   /** The client of a request (behind our proxies too), for sign-in records and device notices. */
   public static ClientInfo client(HttpServletRequest request) {
     String agent = request.getHeader("User-Agent");
+    Object address = request.getAttribute(CLIENT_ADDRESS);
     return new ClientInfo(
-        ClientAddress.of(request), agent == null || agent.isBlank() ? null : agent);
+        address instanceof String known ? known : ClientAddress.of(request),
+        agent == null || agent.isBlank() ? null : agent);
   }
 
   private static String correlationId(HttpServletRequest request) {

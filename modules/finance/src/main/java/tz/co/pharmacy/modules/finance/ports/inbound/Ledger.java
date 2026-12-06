@@ -24,8 +24,10 @@ public interface Ledger {
 
   /**
    * Posts the opening balances once per tenant: Dr cash, bank, mobile money, inventory and
-   * receivables / Cr payables, with owner's equity (3000) taking the difference. 409
-   * opening_balances_posted when already done; 422 invalid_amount for a negative figure.
+   * receivables / Cr payables, with owner's equity (3000) taking the difference. The part of the
+   * inventory already booked as opening stock (3050's balance) is cleared from 3050 instead of
+   * debited to 1200 again (FRD-11). 409 opening_balances_posted when already done; 422
+   * invalid_amount for a negative figure.
    */
   OpeningBalanceView postOpening(OpeningBalancesCommand command);
 
@@ -59,6 +61,18 @@ public interface Ledger {
       java.time.LocalDate date,
       java.math.BigDecimal returnValue,
       java.math.BigDecimal creditBase);
+
+  /**
+   * Opening stock at the batch's cost (FRD-11, owner's decision of 6 Dec 2026): Dr 1200 inventory /
+   * Cr 3050 opening balance equity; idempotent per stock movement (source OPENING_STOCK). Opening
+   * stock recorded before that day was never posted and is not posted now.
+   */
+  void postOpeningStock(
+      java.util.UUID movementUid,
+      String reference,
+      java.util.UUID branchUid,
+      java.time.LocalDate date,
+      java.math.BigDecimal value);
 
   /**
    * A stock adjustment (damage, loss, expiry, count correction, destruction) at cost: Dr 5100 / Cr

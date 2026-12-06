@@ -59,6 +59,36 @@ class QaRegressionLimitsTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "QA-AUTH-10 (#124): behind a trusted proxy (loopback is one by default) the client is the"
+          + " address it names, each with its own budget")
+  void trustedProxyNamesTheClient() {
+    Api anonymous = api();
+    String prefix = "41.61." + (int) (Math.random() * 200 + 1) + ".";
+    String body = "{\"email\":\"nobody-proxy@example.com\"}";
+    // Five a minute per address: eight addresses send one each, and none is limited.
+    for (int i = 1; i <= 8; i++) {
+      assertThat(
+              anonymous.post("/api/v1/auth/password-reset", body, "X-Real-IP", prefix + i).status())
+          .as("address " + i)
+          .isEqualTo(202);
+    }
+    // One address: its sixth in the minute is refused.
+    String one = prefix + "100";
+    for (int i = 0; i < 5; i++) {
+      anonymous.post("/api/v1/auth/password-reset", body, "X-Real-IP", one).expect(202);
+    }
+    anonymous.post("/api/v1/auth/password-reset", body, "X-Real-IP", one).expect(429);
+    // Without X-Real-IP, X-Forwarded-For read from the right: a hop the client wrote on the left
+    // changes nothing, the address our edge appended is the one counted.
+    assertThat(
+            anonymous
+                .post("/api/v1/auth/password-reset", body, "X-Forwarded-For", "8.8.8.8, " + one)
+                .status())
+        .isEqualTo(429);
+  }
+
+  @Test
   @DisplayName("QA-FILES-1: an upload over the size limit is 413 file_too_large, not a 500")
   void uploadOverTheLimitIs413() {
     Api anonymous = api();

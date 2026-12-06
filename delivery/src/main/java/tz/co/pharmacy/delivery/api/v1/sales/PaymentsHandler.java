@@ -68,8 +68,12 @@ public class PaymentsHandler {
     return ApiResponse.ok(Pages.slice(payments.tenantMethods()), "Payment methods retrieved");
   }
 
+  /**
+   * QA-AUTH-8 (#102): the methods' collection accounts (accountReference: the M-Pesa or
+   * mobile-money account customers pay into) need a recent sign-in, as other sensitive changes do.
+   */
   @PutMapping("/payment-methods")
-  @Access(scope = AccessScope.TENANT, permission = "settings.manage")
+  @Access(scope = AccessScope.TENANT, permission = "settings.manage", stepUp = true)
   public ApiResponse<TenantMethodView> saveTenantMethod(@RequestBody TenantMethodCommand body) {
     if (body == null) {
       throw Refusal.malformed("The request needs a body.");

@@ -109,10 +109,11 @@ class ControlsStockTest extends IntegrationTest {
     manager
         .post("/api/v1/stock/adjustments", one, "X-Approval", approveFor(controlled))
         .expect(201);
-    // Stock found (an increase) of a controlled medicine is approved too (QA-STOCK-1).
+    // Stock found (an increase) of a controlled medicine is approved too (QA-STOCK-1), as its own
+    // action (owner's decision of 6 Dec 2026).
     String found = adjustment(morphine, mor, 1, "COUNT_CORRECTION", "Found behind the shelf");
     Response more = manager.post("/api/v1/stock/adjustments", found).expect(403);
-    assertThat(more.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
+    assertThat(more.string("$.action")).isEqualTo("CONTROLLED_ADJUSTMENT");
     manager.post("/api/v1/stock/adjustments", found, "X-Approval", approveFor(more)).expect(201);
 
     // A destruction of a controlled medicine: note, then the manager who approves is the witness.
@@ -164,20 +165,21 @@ class ControlsStockTest extends IntegrationTest {
     String fifty = adjustment(morphine, mor, 50, "COUNT_CORRECTION", "Recount of the safe");
     Response controlled = manager.post("/api/v1/stock/adjustments", fifty).expect(403);
     assertThat(controlled.string("$.reason")).isEqualTo("approval_required");
-    assertThat(controlled.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
+    assertThat(controlled.string("$.action")).isEqualTo("CONTROLLED_ADJUSTMENT");
     assertThat(controlled.read("$.amount", Double.class)).isEqualTo(5_000.0);
     assertThat(controlled.string("$.reference")).contains("increase");
     assertThat(onHand(manager, morphine)).isEqualTo(49);
-    // An approval given for a reduction (4,900) does not add stock, even of less value (4,000).
+    // An approval given for a reduction (4,900, CONTROLLED_WRITE_OFF) does not add stock, even of
+    // less value (4,000): an increase needs CONTROLLED_ADJUSTMENT.
     String minus = adjustment(morphine, mor, -49, "COUNT_CORRECTION", "Recount of the safe");
-    String forReduction = approveFor(manager.post("/api/v1/stock/adjustments", minus).expect(403));
+    Response reduction = manager.post("/api/v1/stock/adjustments", minus).expect(403);
+    assertThat(reduction.string("$.action")).isEqualTo("CONTROLLED_WRITE_OFF");
+    String forReduction = approveFor(reduction);
     String forty = adjustment(morphine, mor, 40, "COUNT_CORRECTION", "Recount of the safe");
-    assertThat(
-            manager
-                .post("/api/v1/stock/adjustments", forty, "X-Approval", forReduction)
-                .expect(403)
-                .string("$.reason"))
-        .isEqualTo("approval_invalid");
+    Response notForIncrease =
+        manager.post("/api/v1/stock/adjustments", forty, "X-Approval", forReduction).expect(403);
+    assertThat(notForIncrease.string("$.reason")).isEqualTo("approval_required");
+    assertThat(notForIncrease.string("$.action")).isEqualTo("CONTROLLED_ADJUSTMENT");
     String first =
         manager
             .post("/api/v1/stock/adjustments", fifty, "X-Approval", approveFor(controlled))
