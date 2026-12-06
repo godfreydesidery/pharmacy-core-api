@@ -103,6 +103,15 @@ public class Refusal extends RuntimeException {
         RefusalKind.SERVICE_UNAVAILABLE, reason, detail, null, Math.max(1, retryAfterSeconds));
   }
 
+  /**
+   * 409: another request holds what this one needs and it gave up waiting (such as {@code
+   * prices_busy}); nothing was written, and the same request may succeed after {@code
+   * retryAfterSeconds}.
+   */
+  public static Refusal busy(String reason, String detail, long retryAfterSeconds) {
+    return new Refusal(RefusalKind.CONFLICT, reason, detail, null, Math.max(1, retryAfterSeconds));
+  }
+
   public Long retryAfterSeconds() {
     return retryAfterSeconds;
   }

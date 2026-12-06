@@ -136,6 +136,7 @@ class SensitiveActionsDigest {
           Map.entry("LATE_OPENING_STOCK", "bidhaa za mwanzo katika tawi lililokwisha kuuza"),
           Map.entry("VOUCHER", "vocha"),
           Map.entry("DEEP_DISCOUNT", "punguzo zaidi ya kiwango cha juu"),
+          Map.entry("DEEP_PRICE", "bei iliyo chini ya kiwango cha juu cha punguzo"),
           Map.entry("DEEP_PROMOTION", "ofa yenye punguzo zaidi ya kiwango cha juu"),
           Map.entry("PERIOD_UNLOCK", "kufungua kipindi kilichofungwa cha hesabu"),
           Map.entry("SCHEDULE_CHANGE", "kubadilisha daraja la utoaji wa dawa"),
@@ -321,7 +322,9 @@ class SensitiveActionsDigest {
         Kind kind =
             self
                 ? Kind.SELF_APPROVALS
-                : approved.equals("DEEP_DISCOUNT") || approved.equals("DEEP_PROMOTION")
+                : approved.equals("DEEP_DISCOUNT")
+                        || approved.equals("DEEP_PRICE")
+                        || approved.equals("DEEP_PROMOTION")
                     ? Kind.DISCOUNTS
                     : Kind.APPROVALS;
         String english = approved.toLowerCase(Locale.ROOT).replace('_', ' ');

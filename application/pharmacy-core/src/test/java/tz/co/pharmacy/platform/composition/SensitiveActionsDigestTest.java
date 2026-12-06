@@ -124,6 +124,7 @@ class SensitiveActionsDigestTest {
             "LATE_OPENING_STOCK",
             "VOUCHER",
             "DEEP_DISCOUNT",
+            "DEEP_PRICE",
             "DEEP_PROMOTION",
             "PERIOD_UNLOCK",
             "SCHEDULE_CHANGE",

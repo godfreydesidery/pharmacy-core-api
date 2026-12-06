@@ -182,6 +182,7 @@ public class EdgeFilter extends OncePerRequestFilter {
           new RequestOrigin(ClientAddress.of(request), request.getHeader("User-Agent"), null));
       tz.co.pharmacy.platform.approval.ApprovalContext.enter(
           request.getHeader(tz.co.pharmacy.platform.approval.Approvals.HEADER));
+      tz.co.pharmacy.platform.kernel.Warnings.enter();
       requireCleanPath(request);
       throttleSignIn(request);
       Frame frame = resolve(request, correlationId);
@@ -216,6 +217,7 @@ public class EdgeFilter extends OncePerRequestFilter {
             response.getStatus());
       }
       tz.co.pharmacy.platform.approval.ApprovalContext.leave();
+      tz.co.pharmacy.platform.kernel.Warnings.leave();
       ExecutionContext.leave();
       TenantContext.leave();
       RequestOrigin.leave();

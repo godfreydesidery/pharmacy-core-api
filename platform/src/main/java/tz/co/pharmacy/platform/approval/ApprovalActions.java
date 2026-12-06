@@ -29,8 +29,18 @@ public final class ApprovalActions {
   /** Voiding a voucher that still holds money (QA-FIN-2): always a manager's decision. */
   public static final String VOUCHER_VOID = "VOUCHER_VOID";
 
-  /** A discount at the till above the pharmacy's maximum discount. */
+  /**
+   * A discount at the till above the pharmacy's maximum discount, or a sale line whose discounts
+   * together (branch or plan price, promotion, till discount) take it further below Normal (#130).
+   */
   public static final String DEEP_DISCOUNT = "DEEP_DISCOUNT";
+
+  /**
+   * A price set more than the pharmacy's maximum discount below Normal (a plan, price-list, branch
+   * or bulk price), a Normal price cut by more than that in one save or raised above such prices,
+   * and any price of 0 (the owner's decision of 6 Dec 2026).
+   */
+  public static final String DEEP_PRICE = "DEEP_PRICE";
 
   /** A promotion deeper than the pharmacy's maximum discount. */
   public static final String DEEP_PROMOTION = "DEEP_PROMOTION";
@@ -57,6 +67,7 @@ public final class ApprovalActions {
           CONTROLLED_WRITE_OFF,
           LATE_OPENING_STOCK,
           DEEP_DISCOUNT,
+          DEEP_PRICE,
           DEEP_PROMOTION,
           PERIOD_UNLOCK,
           SCHEDULE_CHANGE,
@@ -65,7 +76,22 @@ public final class ApprovalActions {
   public static final Set<String> ABOVE_LIMIT =
       Set.of(REFUND, STOCK_WRITE_OFF, VOUCHER, SHIFT_VARIANCE, TRANSFER_SHORTFALL);
 
+  /**
+   * #131: the actions about prices that apply at every branch. Approved for a request that names no
+   * branch, they need an approver who works at every branch.
+   */
+  public static final Set<String> TENANT_WIDE = Set.of(DEEP_PRICE, DEEP_PROMOTION);
+
   private ApprovalActions() {}
+
+  /**
+   * Whether approving {@code action} for the current request needs an approver who works at every
+   * branch: a tenant-wide pricing action ({@link #TENANT_WIDE}) asked with no branch.
+   */
+  public static boolean needsAllBranches(String action) {
+    return TENANT_WIDE.contains(action)
+        && tz.co.pharmacy.platform.kernel.ExecutionContext.branchUid().isEmpty();
+  }
 
   public static boolean known(String action) {
     return ALWAYS.contains(action) || ABOVE_LIMIT.contains(action);

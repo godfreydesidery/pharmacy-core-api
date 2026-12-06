@@ -127,7 +127,7 @@ public class Approvals {
               .with("action", action)
               .with("amount", value)
               .with("reference", reference)
-              .with("selfApproval", selfApprovalAllowed());
+              .with("selfApproval", selfApprovalAllowed(action));
       needed = listing(needed, items);
       if (ApprovalContext.collected(needed)) {
         // A dry run (an import's check): noted, and the run goes on to find the others.
@@ -186,7 +186,7 @@ public class Approvals {
                 .with("action", action)
                 .with("amount", value)
                 .with("reference", reference)
-                .with("selfApproval", selfApprovalAllowed());
+                .with("selfApproval", selfApprovalAllowed(action));
         throw listing(also, items);
       }
       Refusal invalid =
@@ -197,7 +197,7 @@ public class Approvals {
               .with("action", action)
               .with("amount", value)
               .with("reference", reference)
-              .with("selfApproval", selfApprovalAllowed());
+              .with("selfApproval", selfApprovalAllowed(action));
       throw listing(invalid, items);
     }
     Map<String, Object> details = new LinkedHashMap<>();
@@ -230,10 +230,13 @@ public class Approvals {
     return listed.with("itemCount", items.size());
   }
 
-  /** Whether the person asking may approve this themselves (the problem's selfApproval member). */
-  private boolean selfApprovalAllowed() {
+  /**
+   * Whether the person asking may approve {@code action} themselves (the problem's selfApproval
+   * member).
+   */
+  private boolean selfApprovalAllowed(String action) {
     SelfApproval rule = selfApproval.getIfAvailable();
-    return rule != null && rule.allowed();
+    return rule != null && rule.allowed(action);
   }
 
   /**

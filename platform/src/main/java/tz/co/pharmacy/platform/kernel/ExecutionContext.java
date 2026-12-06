@@ -82,6 +82,17 @@ public final class ExecutionContext {
         .orElse(false);
   }
 
+  /**
+   * Whether the actor works at every branch: a membership for every branch, a root administrator,
+   * or work that is no person's (no context, a platform service). For changes that apply at every
+   * branch, such as tenant-wide prices (#123, #131).
+   */
+  public static boolean allBranches() {
+    return current()
+        .map(frame -> frame.rootAdmin() || frame.allowedBranches() == null)
+        .orElse(true);
+  }
+
   public static boolean rootAdmin() {
     return current().map(Frame::rootAdmin).orElse(false);
   }
