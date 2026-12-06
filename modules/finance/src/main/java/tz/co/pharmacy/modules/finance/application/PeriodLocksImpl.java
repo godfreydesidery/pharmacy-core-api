@@ -32,7 +32,11 @@ class PeriodLocksImpl implements PeriodLocks {
 
   /** Postings a person dates; in a locked period they are refused rather than moved. */
   static final Set<String> USER_DATED =
-      Set.of(LedgerImpl.EXPENSE, LedgerImpl.OPENING_BALANCE, SupplierPaymentsImpl.SUPPLIER_PAYMENT);
+      Set.of(
+          LedgerImpl.EXPENSE,
+          LedgerImpl.OPENING_BALANCE,
+          SupplierPaymentsImpl.SUPPLIER_PAYMENT,
+          MoneyTransfersImpl.MONEY_TRANSFER);
 
   private final PeriodLockRepository locks;
   private final TenantCalendar calendar;

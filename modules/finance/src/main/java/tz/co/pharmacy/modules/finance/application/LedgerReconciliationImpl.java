@@ -139,7 +139,9 @@ class LedgerReconciliationImpl implements LedgerReconciliation {
         "select 'EXPENSE' as source_type, uid, number, branch_uid, created_at from finance.expenses"
             + " where created_at >= ? and created_at < ? and amount <> 0"
             + " union all select 'SUPPLIER_PAYMENT', uid, number, branch_uid, created_at"
-            + " from finance.supplier_payments where created_at >= ? and created_at < ?",
+            + " from finance.supplier_payments where created_at >= ? and created_at < ?"
+            + " union all select 'MONEY_TRANSFER', uid, number, branch_uid, created_at"
+            + " from finance.money_transfers where created_at >= ? and created_at < ?",
         row -> {
           documents.add(
               new UnpostedDocument(
@@ -149,6 +151,8 @@ class LedgerReconciliationImpl implements LedgerReconciliation {
                   row.getObject(4, UUID.class),
                   row.getTimestamp(5).toInstant()));
         },
+        Timestamp.from(from),
+        Timestamp.from(before),
         Timestamp.from(from),
         Timestamp.from(before),
         Timestamp.from(from),

@@ -14,7 +14,7 @@ class ReceivablePostingsTest {
 
   @Test
   @DisplayName(
-      "a foreign payment on account: Dr bank / Cr receivable, the rounding balanced through 7000")
+      "a foreign payment on account: Dr bank / Cr receivable, the rounding balanced through 7010")
   void foreignPaymentBalances() {
     // USD 120.35 x 2,543.187 = 306,072.55545 credited 306,072.56: the exact value is 0.00455 lower.
     List<Postings.Line> lines =
@@ -32,8 +32,8 @@ class ReceivablePostingsTest {
 
   @Test
   @DisplayName(
-      "a rounding of a cent or more posts to FX gains and losses so the entry still balances")
-  void fxDifferenceToSevenThousand() {
+      "a rounding of a cent or more posts to FX rounding differences so the entry still balances")
+  void fxRoundingToItsOwnAccount() {
     List<Postings.Line> lines =
         ReceivablePostingsImpl.customerPaymentLines(
             new BigDecimal("1000.00"),
@@ -45,7 +45,7 @@ class ReceivablePostingsTest {
     assertThat(lines)
         .anySatisfy(
             line -> {
-              assertThat(line.accountCode()).isEqualTo("7000");
+              assertThat(line.accountCode()).isEqualTo("7010");
               assertThat(line.debit()).isEqualByComparingTo("0.02");
             });
     assertThat(lines.getFirst().debit()).isEqualByComparingTo("999.98");

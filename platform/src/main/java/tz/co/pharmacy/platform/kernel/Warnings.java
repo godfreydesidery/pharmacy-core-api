@@ -22,6 +22,13 @@ public final class Warnings {
   /** A price below the medicine's cost. */
   public static final String BELOW_COST = "below_cost";
 
+  /**
+   * A payment or transfer out of a money account (1000 cash, 1010 bank, 1020 mobile money) that
+   * leaves the account below zero in the books: saved, not refused (the owner's decision of 6 Dec
+   * 2026, api#145).
+   */
+  public static final String ACCOUNT_OVERDRAWN = "account_overdrawn";
+
   private static final ThreadLocal<LinkedHashSet<Warning>> CURRENT = new ThreadLocal<>();
 
   private Warnings() {}
@@ -29,7 +36,8 @@ public final class Warnings {
   /**
    * One warning: a stable {@code reason}, a sentence a person reads, the input it is about ({@code
    * field}, a JSON path, or null) and, for a price, the medicine, the plan ({@code null} for Normal
-   * Sale), the price and the cost it is below.
+   * Sale), the price and the cost it is below; for a money account, its code ({@code account}, such
+   * as "1020") and its balance once the payment is booked ({@code balance}, below zero).
    */
   public record Warning(
       String reason,
@@ -39,7 +47,29 @@ public final class Warnings {
       String product,
       String plan,
       BigDecimal price,
-      BigDecimal cost) {}
+      BigDecimal cost,
+      String account,
+      BigDecimal balance) {
+
+    /** A price's warning: no account. */
+    public Warning(
+        String reason,
+        String message,
+        String field,
+        UUID productUid,
+        String product,
+        String plan,
+        BigDecimal price,
+        BigDecimal cost) {
+      this(reason, message, field, productUid, product, plan, price, cost, null, null);
+    }
+
+    /** A money account's warning: no medicine, plan or price. */
+    public static Warning account(
+        String reason, String message, String field, String account, BigDecimal balance) {
+      return new Warning(reason, message, field, null, null, null, null, null, account, balance);
+    }
+  }
 
   /** Opens the request's list (the edge, as a request starts). */
   public static void enter() {

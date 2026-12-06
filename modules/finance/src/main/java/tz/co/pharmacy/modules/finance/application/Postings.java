@@ -39,6 +39,13 @@ final class Postings {
   static final String COST_OF_GOODS = "5000";
   static final String STOCK_ADJUSTMENTS = "5100";
   static final String FX_GAINS_LOSSES = "7000";
+
+  /**
+   * The minor units a currency conversion leaves, kept out of 7000 so it shows only realised
+   * exchange gains and losses (the owner's decision of 6 Dec 2026).
+   */
+  static final String FX_ROUNDING = "7010";
+
   static final String VOUCHERS = "2300";
   static final String FORFEITED_VOUCHERS = "4200";
   static final String OWNERS_EQUITY = "3000";
@@ -130,12 +137,13 @@ final class Postings {
     BigDecimal vat = posting.vat() == null ? Amounts.ZERO : money(posting.vat());
     // STD-17: a foreign receipt's payable is its total converted once; its goods are its lines,
     // each converted once (what the stock comes in at). The few minor units between them are the
-    // conversion's rounding, posted to 7000 (Dr when the payable is the larger).
+    // conversion's rounding, posted to 7010 FX rounding differences (Dr when the payable is the
+    // larger; 7000 until the owner's decision of 6 Dec 2026).
     BigDecimal rounding = posting.rounding() == null ? Amounts.ZERO : money(posting.rounding());
     List<Line> lines = new ArrayList<>();
     debit(lines, INVENTORY, money(posting.total()).subtract(vat).subtract(rounding));
     debit(lines, VAT_RECEIVABLE, vat);
-    debit(lines, FX_GAINS_LOSSES, rounding);
+    debit(lines, FX_ROUNDING, rounding);
     List<Line> payable = new ArrayList<>();
     credit(payable, PAYABLE, posting.total());
     payable.forEach(line -> lines.add(line.noting(posting.currency(), posting.foreignTotal())));
@@ -342,6 +350,20 @@ final class Postings {
     List<Line> lines = new ArrayList<>();
     debit(lines, VOUCHERS, balance);
     credit(lines, FORFEITED_VOUCHERS, balance);
+    return balanced(lines);
+  }
+
+  /**
+   * Money moved between the pharmacy's own money accounts (api#145), such as the takings banked: Dr
+   * the account it went to / Cr the account it came from.
+   */
+  static List<Line> moneyTransfer(String fromAccount, String toAccount, BigDecimal amount) {
+    if (fromAccount.equals(toAccount)) {
+      throw new IllegalArgumentException("A transfer moves money between two accounts.");
+    }
+    List<Line> lines = new ArrayList<>();
+    debit(lines, toAccount, amount);
+    credit(lines, fromAccount, amount);
     return balanced(lines);
   }
 

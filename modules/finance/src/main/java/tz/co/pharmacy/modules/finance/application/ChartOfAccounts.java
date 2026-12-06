@@ -64,7 +64,9 @@ class ChartOfAccounts {
           new Seed("6090", "Other Expenses", AccountType.EXPENSE),
           new Seed("6095", "Insurance Rejections", AccountType.EXPENSE),
           new Seed("6096", "Bad Debts", AccountType.EXPENSE),
-          new Seed("7000", "FX Gains/Losses", AccountType.EXPENSE));
+          new Seed("7000", "FX Gains/Losses", AccountType.EXPENSE),
+          // Owner's decision of 6 Dec 2026: a currency conversion's rounding, not a gain or loss.
+          new Seed("7010", "FX Rounding Differences", AccountType.EXPENSE));
 
   private final JdbcTemplate jdbc;
 
