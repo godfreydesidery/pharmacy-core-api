@@ -33,6 +33,7 @@ class ExpenseServiceImpl implements ExpenseService {
   private final DomainEventPublisher events;
   private final TenantCalendar calendar;
   private final tz.co.pharmacy.modules.finance.ports.outbound.VatRegistration vat;
+  private final Overdraws overdraws;
 
   ExpenseServiceImpl(
       ExpenseRepository expenses,
@@ -40,7 +41,9 @@ class ExpenseServiceImpl implements ExpenseService {
       DocumentNumbers numbers,
       DomainEventPublisher events,
       TenantCalendar calendar,
-      tz.co.pharmacy.modules.finance.ports.outbound.VatRegistration vat) {
+      tz.co.pharmacy.modules.finance.ports.outbound.VatRegistration vat,
+      Overdraws overdraws) {
+    this.overdraws = overdraws;
     this.vat = vat;
     this.calendar = calendar;
     this.expenses = expenses;
@@ -101,6 +104,8 @@ class ExpenseServiceImpl implements ExpenseService {
         branchUid,
         date,
         Postings.expense(category, amount, inputVat, paidFrom));
+    // api#145: an expense that overdraws the account it was paid from is saved, with a warning.
+    overdraws.warnIfBelowZero(paidFrom.accountCode(), "paymentMethod");
     events.publish(
         "expense.recorded",
         metadata ->

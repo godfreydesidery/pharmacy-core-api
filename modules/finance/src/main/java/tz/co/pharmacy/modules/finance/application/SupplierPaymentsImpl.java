@@ -50,6 +50,7 @@ class SupplierPaymentsImpl implements SupplierPayments {
   private final JournalWriter writer;
   private final TenantCalendar calendar;
   private final JdbcTemplate jdbc;
+  private final Overdraws overdraws;
 
   SupplierPaymentsImpl(
       SupplierPaymentRepository payments,
@@ -58,7 +59,9 @@ class SupplierPaymentsImpl implements SupplierPayments {
       DocumentNumbers numbers,
       JournalWriter writer,
       TenantCalendar calendar,
-      DataSource dataSource) {
+      DataSource dataSource,
+      Overdraws overdraws) {
+    this.overdraws = overdraws;
     this.calendar = calendar;
     this.jdbc = new JdbcTemplate(dataSource);
     this.payments = payments;
@@ -137,6 +140,8 @@ class SupplierPaymentsImpl implements SupplierPayments {
         paidOn,
         Postings.supplierPayment(
             bookedBase, settledBase, paidFrom, foreign ? currency : null, foreign ? amount : null));
+    // api#145: a payment that overdraws the account it was paid from is saved, with a warning.
+    overdraws.warnIfBelowZero(paidFrom.accountCode(), "paymentMethod");
     return view(payment);
   }
 

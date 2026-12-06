@@ -21,7 +21,11 @@ class ReceivablePostingsImpl implements ReceivablePostings {
   static final String CLAIM_REJECTION = "CLAIM_REJECTION";
   static final String CLAIM_REDUCTION = "CLAIM_REDUCTION";
 
-  static final String FX = "7000";
+  /**
+   * A foreign payment's sub-cent rounding (7010; 7000 until the owner's decision of 6 Dec 2026).
+   */
+  static final String FX = Postings.FX_ROUNDING;
+
   static final String INSURANCE_REJECTIONS = "6095";
   static final String BAD_DEBTS = "6096";
 
@@ -54,11 +58,11 @@ class ReceivablePostingsImpl implements ReceivablePostings {
 
   /**
    * Dr money in / Cr receivable for the credited base amount. The sub-cent difference of a foreign
-   * payment (exact − credited) is rounded to cents and balanced through 7000; below a cent it posts
-   * nothing. Money in is cash 1000, bank 1010 (card, transfer, cheque) or mobile money 1020 only,
-   * through {@link PaidFrom}: not {@link Postings#paymentAccount}, whose CREDIT, VOUCHER and
-   * INSURANCE mappings and cash default suit a till sale but turned a customer's "payment" into
-   * free account credit (QA-FIN-9).
+   * payment (exact − credited) is rounded to cents and balanced through 7010 FX rounding
+   * differences; below a cent it posts nothing. Money in is cash 1000, bank 1010 (card, transfer,
+   * cheque) or mobile money 1020 only, through {@link PaidFrom}: not {@link
+   * Postings#paymentAccount}, whose CREDIT, VOUCHER and INSURANCE mappings and cash default suit a
+   * till sale but turned a customer's "payment" into free account credit (QA-FIN-9).
    */
   static List<Postings.Line> customerPaymentLines(
       BigDecimal amount,

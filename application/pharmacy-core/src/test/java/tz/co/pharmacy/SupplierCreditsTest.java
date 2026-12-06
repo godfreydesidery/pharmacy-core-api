@@ -193,11 +193,13 @@ class SupplierCreditsTest extends IntegrationTest {
         .isEqualByComparingTo(line);
 
     eventually(() -> account("2000") == payable.doubleValue());
-    // The ledger's inventory is the stock at cost, to the cent; 7000 holds the rounding.
+    // The ledger's inventory is the stock at cost, to the cent; 7010 holds the rounding (owner, 6
+    // Dec 2026: not 7000 FX gains and losses, which the receipt leaves at zero).
     // (Each batch keeps its cost to the cent: 5,930.06 / 7 → 847.15, and that rounding is posted
     // as before, MON-9.)
     eventually(() -> Math.abs(account("1200") - stockAtCost()) < 0.001);
-    assertThat(account("7000")).isEqualTo(payable.subtract(lines).doubleValue());
+    assertThat(account("7010")).isEqualTo(payable.subtract(lines).doubleValue());
+    assertThat(account("7000")).isZero();
     assertSubLedgers();
 
     // The whole USD total paid at the booked rate leaves nothing owed.

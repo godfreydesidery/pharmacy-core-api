@@ -3100,6 +3100,33 @@
         },
         "type" : "object"
       },
+      "ApiResponseMoneyTransferView" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MoneyTransferView"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseMovementView" : {
         "properties" : {
           "code" : {
@@ -3753,6 +3780,33 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/PageMemberView"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponsePageMoneyTransferView" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageMoneyTransferView"
           },
           "message" : {
             "type" : "string"
@@ -9551,6 +9605,74 @@
         },
         "type" : "object"
       },
+      "MoneyTransferRequest" : {
+        "properties" : {
+          "amount" : {
+            "type" : "number"
+          },
+          "fromAccount" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "toAccount" : {
+            "type" : "string"
+          },
+          "transferDate" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MoneyTransferView" : {
+        "properties" : {
+          "amount" : {
+            "type" : "number"
+          },
+          "branchUid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "fromAccount" : {
+            "enum" : [ "CASH", "BANK", "MOBILE_MONEY" ],
+            "type" : "string"
+          },
+          "fromAccountCode" : {
+            "type" : "string"
+          },
+          "number" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "toAccount" : {
+            "enum" : [ "CASH", "BANK", "MOBILE_MONEY" ],
+            "type" : "string"
+          },
+          "toAccountCode" : {
+            "type" : "string"
+          },
+          "transferDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "uid" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "MovementView" : {
         "properties" : {
           "balanceAfter" : {
@@ -10311,6 +10433,27 @@
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/MemberView"
+            },
+            "type" : "array"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalCapped" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "PageMoneyTransferView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MoneyTransferView"
             },
             "type" : "array"
           },
@@ -16191,6 +16334,12 @@
       },
       "Warning" : {
         "properties" : {
+          "account" : {
+            "type" : "string"
+          },
+          "balance" : {
+            "type" : "number"
+          },
           "cost" : {
             "type" : "number"
           },
@@ -21502,6 +21651,155 @@
         "tags" : [ "month-end-handler" ],
         "x-permission" : "finance.manage",
         "x-scope" : "TENANT"
+      }
+    },
+    "/api/v1/finance/money-transfers" : {
+      "get" : {
+        "description" : "**Access:** scope TENANT_OPTIONAL_BRANCH; permission `finance.view`.",
+        "operationId" : "MoneyTransferHandler_list",
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/tenant"
+        }, {
+          "$ref" : "#/components/parameters/branch"
+        }, {
+          "in" : "query",
+          "name" : "account",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageMoneyTransferView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No valid session (`unauthenticated`)."
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Problem"
+          }
+        },
+        "tags" : [ "money-transfer-handler" ],
+        "x-permission" : "finance.view",
+        "x-scope" : "TENANT_OPTIONAL_BRANCH"
+      },
+      "post" : {
+        "description" : "**Access:** scope BRANCH; permission `finance.manage`; safe to retry with Idempotency-Key.",
+        "operationId" : "MoneyTransferHandler_record",
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/tenant"
+        }, {
+          "$ref" : "#/components/parameters/branchRequired"
+        }, {
+          "$ref" : "#/components/parameters/idempotencyKey"
+        }, {
+          "$ref" : "#/components/parameters/approval"
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MoneyTransferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMoneyTransferView"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No valid session (`unauthenticated`)."
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Problem"
+          }
+        },
+        "tags" : [ "money-transfer-handler" ],
+        "x-idempotent" : true,
+        "x-permission" : "finance.manage",
+        "x-scope" : "BRANCH"
       }
     },
     "/api/v1/finance/period-lock" : {

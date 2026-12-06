@@ -29,7 +29,7 @@ public record GoodsReceived(
     BigDecimal baseVatTotal,
     /*
      * baseTotal less the base value of the lines (each converted once) and of the VAT: the
-     * conversion's rounding (STD-17), posted to 7000; null in events from before it was kept.
+     * conversion's rounding (STD-17), posted to 7010; null in events from before it was kept.
      */
     BigDecimal baseRounding)
     implements DomainEvent {
