@@ -70,7 +70,8 @@ public interface PricingService {
 
   /**
    * Each line's unit price for the customer (type and uid, either may be null) at the branch on the
-   * day, with where it came from; the catalogue price when nothing else applies.
+   * day, with where it came from; the catalogue price when nothing else applies. A plan's rule or a
+   * promotion that leaves a positive price rounds it to the minor units, never to 0 (QA-PRICE-6).
    */
   List<PricedLine> price(
       UUID branchUid,
@@ -125,7 +126,14 @@ public interface PricingService {
    * false previews; true saves, writing the price history (BULK). On Normal Sale, raising prices so
    * far that a medicine's fixed plan price or branch price ends up more than the maximum discount
    * below its new Normal needs one manager's approval for the update (403 approval_required,
-   * DEEP_PROMOTION, QA-PRICE-3; see {@code CatalogueService.changeProduct}).
+   * DEEP_PROMOTION, QA-PRICE-3; see {@code CatalogueService.changeProduct}). {@code roundTo} null
+   * is 50, 0 no step (to the minor units).
+   *
+   * <p>QA-PRICE-6: rounding never turns a positive price into 0 and never moves a price against
+   * {@code percent}. When the step would give 0 (20 + 10% to the nearest 50), or end a rise below
+   * the Normal price it starts from (or a cut above it), the line keeps the unrounded price, to the
+   * minor units (22.00), and says why in {@link BulkLine#note}. A Normal price of 0 stays 0. The
+   * preview gives the same lines as the update.
    */
   BulkResult bulk(BulkCommand command, boolean apply);
 
@@ -139,8 +147,19 @@ public interface PricingService {
 
   record BulkResult(String planName, List<BulkLine> lines, boolean applied) {}
 
+  /**
+   * One price a bulk update changes. {@code note} null when {@code newPrice} is rounded to the
+   * step; {@code NOT_ROUNDED_ZERO} when it is the unrounded price because the step would have made
+   * it 0, {@code NOT_ROUNDED_REVERSED} because the step would have moved it against the change
+   * (QA-PRICE-6).
+   */
   record BulkLine(
-      UUID productUid, String code, String name, BigDecimal oldPrice, BigDecimal newPrice) {}
+      UUID productUid,
+      String code,
+      String name,
+      BigDecimal oldPrice,
+      BigDecimal newPrice,
+      String note) {}
 
   /** The plan to price with ({@code choice}, null for the customer's own) and the plan itself. */
   record ResolvedPlan(PlanChoice choice, PlanView plan, PlanView customerDefault) {}

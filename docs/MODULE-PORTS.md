@@ -286,7 +286,7 @@ QA round 2-3 of 5 Dec 2026 (deep prices, QA-PRICE-1 api#122, QA-PRICE-3 api#127)
 //   branchUid, selfApproval; QA-IMP-1, absent on other problems) and the report lists it in "approvals"; send the file again with X-Approval.
 ```
 
-QA round 4 of 5 Dec 2026 (QA-PRICE-5 api#135):
+QA round 4 of 5 Dec 2026 (QA-PRICE-5 api#135, QA-PRICE-6 api#136):
 ```java
 // QA-PRICE-5: the two deep-price checks above read each other's prices, so for one product they run one after the other.
 //   Every save that changes a Normal Sale price or a price judged against it first holds the product's row
@@ -299,6 +299,14 @@ QA round 4 of 5 Dec 2026 (QA-PRICE-5 api#135):
 //   must not fill the lock table. It does not block reads, sales or rows that only refer to the product.
 // CatalogueService: void holdPrices(Collection<UUID> productUids);   // hold until the transaction ends, stable order
 // Importer.Batch (delivery): default void begin(List<P> plans);      // each saving transaction, before the first row
+// QA-PRICE-6: rounding never turns a positive price into 0, and never moves a price against the change.
+//   PricingService.bulk (roundTo null = 50, 0 = minor units): when the step would give 0 for a positive price, or end
+//   a rise below the Normal price it starts from (a cut above it), the line keeps the unrounded price to the minor
+//   units (20 + 10% to 50 -> 22.00, not 0 and not 50). Preview and update give the same lines.
+//   BulkLine += String note: null (rounded to the step), NOT_ROUNDED_ZERO or NOT_ROUNDED_REVERSED.
+//   A plan's rule and a promotion (price(...), planPrices RULE): a positive result never rounds to 0 at the minor
+//   units; it is the smallest amount (0.01 TZS, 1 UGX). A price of 0 before it moves stays 0, and a 100% promotion
+//   is exactly 0. Prices set explicitly (product form, plan or branch price, import) are not changed: 0 stays allowed.
 ```
 
 ## partners (`tz.co.pharmacy.modules.partners`)

@@ -27,7 +27,8 @@ import tz.co.pharmacy.support.Staff;
  * Normal price raised (product form, pricing grid, bulk update, product import) so far that a plan
  * or branch price already set ends up that deep needs the same approval (QA-PRICE-3, api#127).
  * Round 4: a Normal raise and a deep branch price sent at the same moment cannot both pass without
- * approval (QA-PRICE-5, api#135).
+ * approval (QA-PRICE-5, api#135); rounding never turns a positive price into 0 (QA-PRICE-6,
+ * api#136).
  */
 class PricingApprovalsTest extends IntegrationTest {
 
@@ -750,13 +751,151 @@ class PricingApprovalsTest extends IntegrationTest {
     assertThat(raisesSaved + branchPricesSaved).isEqualTo(rounds);
   }
 
+  // ------------------------------------------------------------------ QA-PRICE-6 rounding
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-6: bulk +10% with the default rounding (nearest 50) makes a 20 tablet 22, not 0;"
+          + " the preview says so and gives the same lines; a rise never ends lower, a cut never"
+          + " higher; a price of 0 stays 0; the till sells at 22")
+  void bulkNeverRoundsToZero() {
+    String singles =
+        admin.post("/api/v1/categories", "{\"name\":\"Singles\"}").expect(201).string("$.data.uid");
+    String tablet = productIn(singles, "Paracetamol single", 20, 10);
+    String syrup = productIn(singles, "Cough syrup", 120, 60);
+    String sample = productIn(singles, "Free sample", 0, 0);
+
+    // The issue's request: +10%, no roundTo (50, NEAREST).
+    String rise = "{\"percent\":10,\"categoryUid\":\"%s\"}".formatted(singles);
+    Response preview = manager.post("/api/v1/pricing-plans/normal/bulk/preview", rise).expect(200);
+    assertThat(lineValue(preview, "Paracetamol single", "newPrice")).isEqualTo(22.0);
+    assertThat(lineField(preview, "Paracetamol single", "note")).isEqualTo("NOT_ROUNDED_ZERO");
+    // An ordinary price still rounds to the step: 132 -> 150.
+    assertThat(lineValue(preview, "Cough syrup", "newPrice")).isEqualTo(150.0);
+    assertThat(lineField(preview, "Cough syrup", "note")).isNull();
+    // 0 stays 0: no line for it.
+    assertThat(preview.json().<List<String>>read("$.data.lines[*].name"))
+        .doesNotContain("Free sample");
+
+    Response applied = manager.post("/api/v1/pricing-plans/normal/bulk", rise).expect(200);
+    assertThat(applied.json().<Object>read("$.data.lines").toString())
+        .isEqualTo(preview.json().<Object>read("$.data.lines").toString());
+    assertThat(normalOf(tablet)).isEqualTo(22.0);
+    assertThat(normalOf(syrup)).isEqualTo(150.0);
+    assertThat(normalOf(sample)).isEqualTo(0.0);
+    Response quoted =
+        cashier
+            .post(
+                "/api/v1/pos/prices",
+                "{\"lines\":[{\"productUid\":\"%s\",\"quantity\":10}]}".formatted(tablet))
+            .expect(200);
+    assertThat(quoted.read("$.data[0].unitPrice", Double.class)).isEqualTo(22.0);
+
+    // A small cut rounded down: 22 - 10% = 19.80, not 0.
+    Response cut =
+        manager
+            .post(
+                "/api/v1/pricing-plans/normal/bulk/preview",
+                "{\"percent\":-10,\"roundTo\":50,\"rounding\":\"DOWN\",\"categoryUid\":\"%s\"}"
+                    .formatted(singles))
+            .expect(200);
+    assertThat(lineValue(cut, "Paracetamol single", "newPrice")).isEqualTo(19.8);
+    // A small rise to the nearest 50 never lowers a price: 160 + 1% = 161.60, not 150; 22 + 1% =
+    // 22.22, not 0; 150 + 1% rounds back to 150, which is no change (no line).
+    productIn(singles, "Antacid", 160, 80);
+    Response small =
+        manager
+            .post(
+                "/api/v1/pricing-plans/normal/bulk/preview",
+                "{\"percent\":1,\"categoryUid\":\"%s\"}".formatted(singles))
+            .expect(200);
+    assertThat(lineValue(small, "Paracetamol single", "newPrice")).isEqualTo(22.22);
+    assertThat(lineValue(small, "Antacid", "newPrice")).isEqualTo(161.6);
+    assertThat(lineField(small, "Antacid", "note")).isEqualTo("NOT_ROUNDED_REVERSED");
+    assertThat(small.json().<List<String>>read("$.data.lines[*].name"))
+        .doesNotContain("Cough syrup");
+  }
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-6: a plan's bulk update at Normal - 90% (20 -> 2, nearest 50) and a plan rule of"
+          + " -99.99% never give 0: 2.00 and 0.01")
+  void planRoundingNeverZero() {
+    String singles =
+        admin.post("/api/v1/categories", "{\"name\":\"Singles\"}").expect(201).string("$.data.uid");
+    String tablet = productIn(singles, "Paracetamol single", 20, 10);
+    String body =
+        "{\"name\":\"Staff\",\"customerType\":\"WHOLESALE\",\"adjustmentPercent\":-99.99}";
+    Response refused = manager.post("/api/v1/price-lists", body);
+    assertThat(refused.expect(403).string("$.action")).isEqualTo("DEEP_PROMOTION");
+    String plan =
+        manager
+            .post("/api/v1/price-lists", body, "X-Approval", approveFor(manager, refused))
+            .expect(201)
+            .string("$.data.uid");
+    // The rule: 20 - 99.99% = 0.002, which is at least 0.01.
+    Response rule = admin.get("/api/v1/products/" + tablet + "/plan-prices").expect(200);
+    assertThat(planField(rule, plan, "basis")).isEqualTo("RULE");
+    assertThat(number(planField(rule, plan, "price"))).isEqualTo(0.01);
+
+    String cut = "{\"percent\":-90,\"categoryUid\":\"%s\"}".formatted(singles);
+    Response preview =
+        manager.post("/api/v1/pricing-plans/" + plan + "/bulk/preview", cut).expect(200);
+    assertThat(lineValue(preview, "Paracetamol single", "newPrice")).isEqualTo(2.0);
+    assertThat(lineField(preview, "Paracetamol single", "note")).isEqualTo("NOT_ROUNDED_ZERO");
+    Response deep = manager.post("/api/v1/pricing-plans/" + plan + "/bulk", cut);
+    assertThat(deep.expect(403).string("$.action")).isEqualTo("DEEP_PROMOTION");
+    manager
+        .post(
+            "/api/v1/pricing-plans/" + plan + "/bulk", cut, "X-Approval", approveFor(manager, deep))
+        .expect(200);
+    Response after = admin.get("/api/v1/products/" + tablet + "/plan-prices").expect(200);
+    assertThat(planField(after, plan, "basis")).isEqualTo("PRICE");
+    assertThat(number(planField(after, plan, "price"))).isEqualTo(2.0);
+  }
+
   // ------------------------------------------------------------------ helpers
+
+  private String productIn(String category, String name, int price, int cost) {
+    return admin
+        .post(
+            "/api/v1/products",
+            """
+            {"name":"%s","genericName":"%s","dosageForm":"TABLET","schedule":"OTC",
+             "categoryUid":"%s","sellingPrice":%d,"costPrice":%d,"taxRatePercent":0}
+            """
+                .formatted(name, name, category, price, cost))
+        .expect(201)
+        .string("$.data.uid");
+  }
 
   private double normalOf(String product) {
     return admin
         .get("/api/v1/products/" + product)
         .expect(200)
         .read("$.data.sellingPrice", Double.class);
+  }
+
+  /** One field of the bulk line of the medicine called {@code name} (there is exactly one). */
+  private static Object lineField(Response bulk, String name, String field) {
+    List<Object> values = bulk.json().read("$.data.lines[?(@.name=='" + name + "')]." + field);
+    assertThat(values).as(name + " in " + bulk.body()).hasSize(1);
+    return values.get(0);
+  }
+
+  private static double lineValue(Response bulk, String name, String field) {
+    return number(lineField(bulk, name, field));
+  }
+
+  /** One field of a plan's row in a medicine's plan prices. */
+  private static Object planField(Response prices, String plan, String field) {
+    List<Object> values = prices.json().read("$.data[?(@.planUid=='" + plan + "')]." + field);
+    assertThat(values).as(plan + " in " + prices.body()).hasSize(1);
+    return values.get(0);
+  }
+
+  private static double number(Object value) {
+    return value instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(value));
   }
 
   /** A managed login with {@code role}, at one branch when {@code branch} is given. */

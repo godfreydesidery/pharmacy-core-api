@@ -658,16 +658,15 @@ class PricingServiceImpl implements PricingService {
           || (onlyMissing && current.containsKey(p.getUid()))) {
         continue;
       }
-      BigDecimal target = p.getSellingPrice().multiply(BigDecimal.ONE.add(percent.divide(HUNDRED)));
-      if (step.signum() > 0) {
-        target = target.divide(step, 0, mode).multiply(step);
-      }
-      target = Amounts.money(target);
+      // QA-PRICE-6: rounding never turns a positive price into 0, nor moves it against the change.
+      PriceRounding.Rounded rounded =
+          PriceRounding.toStep(p.getSellingPrice(), percent, step, mode);
+      BigDecimal target = rounded.price();
       BigDecimal old = list == null ? p.getSellingPrice() : current.get(p.getUid());
       if (old != null && old.compareTo(target) == 0) {
         continue;
       }
-      lines.add(new BulkLine(p.getUid(), p.getSku(), p.getName(), old, target));
+      lines.add(new BulkLine(p.getUid(), p.getSku(), p.getName(), old, target, rounded.note()));
       if (list != null && (old == null || target.compareTo(old) < 0)) {
         deepest = deeper(deepest, below(p.getSellingPrice(), target));
       }
@@ -1111,11 +1110,11 @@ class PricingServiceImpl implements PricingService {
 
   /**
    * {@code price} moved by {@code percent} (negative for less), rounded to the pharmacy's minor
-   * units (cents, or whole shillings in a UGX pharmacy).
+   * units (cents, or whole shillings in a UGX pharmacy); a positive result never rounds to 0
+   * (QA-PRICE-6, {@link PriceRounding#moved}).
    */
   private static BigDecimal adjust(BigDecimal price, BigDecimal percent) {
-    return Amounts.money(price.multiply(HUNDRED.add(percent)).movePointLeft(2))
-        .max(BigDecimal.ZERO);
+    return PriceRounding.moved(price, percent);
   }
 
   /**
