@@ -27,6 +27,7 @@ class DrawerRefundTest extends IntegrationTest {
 
   private Api admin;
   private Api till;
+  private String adminEmail;
   private String product;
   private String clinic;
 
@@ -36,6 +37,7 @@ class DrawerRefundTest extends IntegrationTest {
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
     String code = "DR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
     String email = code.toLowerCase() + "@test.local";
+    adminEmail = email;
     String tenant =
         root.post(
                 "/api/v1/platform/tenants",
@@ -107,23 +109,62 @@ class DrawerRefundTest extends IntegrationTest {
     assertThat(money(refused, "$.cashRefund")).isEqualTo(PRICE);
     assertThat(refused.json().read("$.alternatives", List.class))
         .containsExactly("MOBILE_MONEY", "VOUCHER");
-    assertThat(refused.string("$.detail")).contains("mobile money").contains("voucher");
+    assertThat(refused.string("$.detail"))
+        .contains("Refund by mobile money or a voucher instead.")
+        .doesNotContain("account");
     // Nothing was recorded: no units back, no cash out of the drawer.
     Response unchanged = till.get("/api/v1/sales/" + sale.string("$.data.uid")).expect(200);
     assertThat(unchanged.read("$.data.lines[0].returnedQuantity", Integer.class)).isZero();
     Response drawer = till.get("/api/v1/shifts/current").expect(200);
     assertThat(money(drawer, "$.data.expectedCash")).isEqualTo(5_000.0);
 
-    // By mobile money instead: the line says the cash share went back another way.
-    Response mobile =
+    // api#154: by mobile money, it names where the money went (a number or an M-Pesa code).
+    Response unnamed =
         till.post(returns(sale), returnBody(line, "\"cashRefundMethod\":\"MOBILE_MONEY\""))
+            .expect(422);
+    assertThat(unnamed.string("$.reason")).isEqualTo("refund_reference_required");
+    assertThat(unnamed.string("$.field")).isEqualTo("refundReference");
+    assertThat(
+            till.post(
+                    returns(sale),
+                    returnBody(
+                        line, "\"cashRefundMethod\":\"MOBILE_MONEY\",\"refundReference\":\"   \""))
+                .expect(422)
+                .string("$.reason"))
+        .isEqualTo("refund_reference_required");
+
+    // By mobile money instead: the line says the cash share went back another way, and where.
+    Response mobile =
+        till.post(
+                returns(sale),
+                returnBody(
+                    line,
+                    "\"cashRefundMethod\":\"MOBILE_MONEY\",\"refundReference\":\" +255712345678 \""))
             .expect(201);
     assertThat(mobile.string("$.data.refundMethod")).isEqualTo("MOBILE_MONEY");
     assertThat(mobile.json().read("$.data.refunds", List.class)).hasSize(1);
     assertThat(mobile.string("$.data.refunds[0].method")).isEqualTo("MOBILE_MONEY");
     assertThat(mobile.string("$.data.refunds[0].insteadOf")).isEqualTo("CASH");
+    assertThat(mobile.string("$.data.refunds[0].reference")).isEqualTo("+255712345678");
     assertThat(money(mobile, "$.data.refunds[0].amount")).isEqualTo(PRICE);
     assertThat(mobile.optional("$.data.voucherCode")).isNull();
+    // Kept on the return, and in the audit trail.
+    Response kept = till.get("/api/v1/sale-returns?limit=10").expect(200);
+    assertThat(
+            kept.json()
+                .read(
+                    "$.data.items[?(@.uid == '%s')].refunds[0].reference"
+                        .formatted(mobile.string("$.data.uid")),
+                    List.class))
+        .containsExactly("+255712345678");
+    Response audit = admin.get("/api/v1/audit?entityType=SaleReturnRefund&limit=50").expect(200);
+    assertThat(
+            audit
+                .json()
+                .read(
+                    "$.data.items[?(@.after.method == 'MOBILE_MONEY')].after.reference",
+                    List.class))
+        .containsExactly("+255712345678");
 
     // By a new voucher: its code comes back once, in the answer to the return.
     Response voucher =
@@ -235,13 +276,15 @@ class DrawerRefundTest extends IntegrationTest {
                 .expect(422)
                 .string("$.field"))
         .isEqualTo("cashRefundMethod");
-    // A refundMethod naming the chosen way is accepted with it.
+    // A refundMethod naming the chosen way is accepted with it, from a drawer that cannot pay.
+    till.post("/api/v1/shifts/open", "{\"openingFloat\":0}").expect(201);
     Response named =
         till.post(
                 returns(sale),
                 returnBody(
                     line,
-                    "\"cashRefundMethod\":\"MOBILE_MONEY\",\"refundMethod\":\"MOBILE_MONEY\""))
+                    "\"cashRefundMethod\":\"MOBILE_MONEY\",\"refundMethod\":\"MOBILE_MONEY\","
+                        + "\"refundReference\":\"QK7H2M9XLP\""))
             .expect(201);
     assertThat(named.string("$.data.refundMethod")).isEqualTo("MOBILE_MONEY");
   }
@@ -260,18 +303,115 @@ class DrawerRefundTest extends IntegrationTest {
                     .formatted(PRICE))
             .expect(201);
     String line = sale.string("$.data.lines[0].uid");
+    // A drawer that cannot pay the 5,000 cash share: it goes onto a voucher.
+    till.post("/api/v1/shifts/open", "{\"openingFloat\":0}").expect(201);
     Response first =
         till.post(returns(sale), returnBody(line, "\"cashRefundMethod\":\"VOUCHER\"")).expect(201);
     assertThat(refunded(first, "VOUCHER")).isEqualTo(5_000.0);
     assertThat(refunded(first, "MOBILE_MONEY")).isEqualTo(5_000.0);
 
+    // No drawer kept now: the next cash share goes back in cash.
+    till.post("/api/v1/shifts/close", "{\"countedCash\":0}").expect(200);
     Response last = till.post(returns(sale), returnBody(line, null)).expect(201);
     // Each tender gets back what is left of it: 5,000 cash and 5,000 mobile money.
     assertThat(refunded(last, "CASH")).isEqualTo(5_000.0);
     assertThat(refunded(last, "MOBILE_MONEY")).isEqualTo(5_000.0);
   }
 
+  @Test
+  @DisplayName(
+      "api#154: the cash share is paid another way only when the drawer cannot pay it: not with"
+          + " no drawer kept, a drawer that holds it, or a refund with no cash share")
+  void cashRefundMethodOnlyWhenTheDrawerCannotPay() {
+    Response sale = sell(null, 2, payment("CASH", 2 * PRICE, null)).expect(201);
+    String line = sale.string("$.data.lines[0].uid");
+    String mobile = "\"cashRefundMethod\":\"MOBILE_MONEY\",\"refundReference\":\"+255712345678\"";
+
+    // No drawer kept (no open shift): a plain cash refund would go ahead.
+    Response noDrawer = till.post(returns(sale), returnBody(line, mobile)).expect(422);
+    assertThat(noDrawer.string("$.reason")).isEqualTo("cash_refund_method_not_needed");
+    assertThat(noDrawer.string("$.field")).isEqualTo("cashRefundMethod");
+    assertThat(money(noDrawer, "$.cashRefund")).isEqualTo(PRICE);
+    assertThat(noDrawer.optional("$.available")).isNull();
+
+    // A drawer holding 50,000 pays a 10,000 cash refund: no mobile money, voucher or account.
+    till.post("/api/v1/shifts/open", "{\"openingFloat\":50000}").expect(201);
+    for (String asked : List.of(mobile, "\"cashRefundMethod\":\"VOUCHER\"")) {
+      Response refused = till.post(returns(sale), returnBody(line, asked)).expect(422);
+      assertThat(refused.string("$.reason")).as(asked).isEqualTo("cash_refund_method_not_needed");
+      assertThat(refused.string("$.field")).isEqualTo("cashRefundMethod");
+      assertThat(money(refused, "$.available")).isEqualTo(50_000.0);
+      assertThat(money(refused, "$.cashRefund")).isEqualTo(PRICE);
+    }
+    // Nothing was recorded and no voucher was issued.
+    Response unchanged = till.get("/api/v1/sales/" + sale.string("$.data.uid")).expect(200);
+    assertThat(unchanged.read("$.data.lines[0].returnedQuantity", Integer.class)).isZero();
+    assertThat(
+            admin
+                .get("/api/v1/vouchers?limit=10")
+                .expect(200)
+                .json()
+                .read("$.data.items", List.class))
+        .isEmpty();
+    // In cash it goes ahead.
+    Response cash = till.post(returns(sale), returnBody(line, null)).expect(201);
+    assertThat(cash.string("$.data.refunds[0].method")).isEqualTo("CASH");
+
+    // A sale paid by mobile money has no cash share to pay another way.
+    Response byMobile =
+        sell(
+                null,
+                1,
+                "{\"method\":\"MOBILE_MONEY\",\"amount\":%s,\"channel\":\"MPESA\",\"reference\":\"MP-2\"}"
+                    .formatted(PRICE))
+            .expect(201);
+    Response noCash =
+        till.post(returns(byMobile), returnBody(byMobile.string("$.data.lines[0].uid"), mobile))
+            .expect(422);
+    assertThat(noCash.string("$.reason")).isEqualTo("cash_refund_method_not_needed");
+  }
+
+  @Test
+  @DisplayName(
+      "api#154: a refund paid another way than the sale names the way in its approval's reference")
+  void approvalNamesTheWayItIsPaid() {
+    // 60,000 in cash, sold before the shift: above the approval limit and more than the drawer.
+    Response sale = sell(null, 6, payment("CASH", 6 * PRICE, null)).expect(201);
+    String number = sale.string("$.data.number");
+    String body =
+        ("{\"reason\":\"Changed mind\",\"cashRefundMethod\":\"MOBILE_MONEY\","
+                + "\"refundReference\":\"QK7H2M9XLP\","
+                + "\"lines\":[{\"saleLineUid\":\"%s\",\"quantity\":6}]}")
+            .formatted(sale.string("$.data.lines[0].uid"));
+    till.post("/api/v1/shifts/open", "{\"openingFloat\":0}").expect(201);
+
+    Response refused = till.post(returns(sale), body).expect(403);
+    assertThat(refused.string("$.reason")).isEqualTo("approval_required");
+    assertThat(refused.string("$.action")).isEqualTo("REFUND");
+    assertThat(refused.string("$.reference"))
+        .isEqualTo(number + " paid by MOBILE_MONEY instead of CASH");
+
+    // An approval for a refund in cash (the sale's number alone) does not cover it.
+    String forCash = approve(6 * PRICE, number);
+    assertThat(till.post(returns(sale), body, "X-Approval", forCash).expect(403).string("$.reason"))
+        .isEqualTo("approval_invalid");
+    String forMobile = approve(6 * PRICE, refused.string("$.reference"));
+    Response approved = till.post(returns(sale), body, "X-Approval", forMobile).expect(201);
+    assertThat(approved.string("$.data.refunds[0].method")).isEqualTo("MOBILE_MONEY");
+    assertThat(approved.string("$.data.refunds[0].reference")).isEqualTo("QK7H2M9XLP");
+  }
+
   // ------------------------------------------------------------------ helpers
+
+  /** The owner, alone in the pharmacy, approves their own REFUND request. */
+  private String approve(double amount, String reference) {
+    return till.post(
+            "/api/v1/approvals",
+            "{\"action\":\"REFUND\",\"amount\":%s,\"reference\":\"%s\",\"login\":\"%s\",\"password\":\"%s\"}"
+                .formatted(amount, reference, adminEmail, "Admin#2026x-strong"))
+        .expect(201)
+        .string("$.data.token");
+  }
 
   private static String returns(Response sale) {
     return "/api/v1/sales/" + sale.string("$.data.uid") + "/returns";

@@ -715,13 +715,21 @@ class SaleServiceImpl implements SaleService {
       saleReturn.addLine(returnLine);
     }
     List<RefundSplit.Share> owed = splitRefund(sale, earlier, saleReturn.getRefundTotal());
+    String mobileReference = null;
+    if (insteadOfCash != null) {
+      // api#154: only for cash the drawer cannot pay; a mobile money refund names where it went.
+      requireCashRefundMethodNeeded(sale, owed, insteadOfCash);
+      if (insteadOfCash == PaymentMethod.MOBILE_MONEY) {
+        mobileReference = mobileRefundReference(command.refundReference());
+      }
+    }
     // api#144: the cash share the till pays another way, when the cashier chose one.
     List<SaleReturnRefund> refunds = new ArrayList<>();
     List<RefundSplit.Share> shares = new ArrayList<>();
     String voucherCode = null;
     for (RefundSplit.Share share : owed) {
       if (share.tender().method() == PaymentMethod.CASH && insteadOfCash != null) {
-        String reference = null;
+        String reference = mobileReference;
         if (insteadOfCash == PaymentMethod.VOUCHER) {
           voucherCode = vouchers.issueForRefund(share.amount(), sale.getCustomerName()).getCode();
           reference = voucherCode;
@@ -744,7 +752,7 @@ class SaleServiceImpl implements SaleService {
     refundInForeignCurrency(sale, saleReturn, command.refundCurrency(), shares);
     requireAllowedRefundMethod(sale, shown, insteadOfCash);
     requireDrawerCash(sale, saleReturn);
-    requireApproval(sale, saleReturn.getRefundTotal());
+    requireApproval(sale, saleReturn.getRefundTotal(), insteadOfCash);
     for (SaleReturnRefund refund : saleReturn.getRefunds()) {
       if (refund.getMethod() == PaymentMethod.VOUCHER
           && refund.getInsteadOf() == null
@@ -869,9 +877,7 @@ class SaleServiceImpl implements SaleService {
     if (paidOut.signum() <= 0) {
       return;
     }
-    shifts
-        .drawerFor(sale.getCreatedByUid())
-        .filter(drawer -> paidOut.compareTo(drawer.cash()) > 0)
+    shortDrawer(sale, paidOut)
         .ifPresent(
             drawer -> {
               String base = currencies.baseCurrency();
@@ -886,8 +892,10 @@ class SaleServiceImpl implements SaleService {
                           + Amounts.display(base, available)
                           + " in cash, less than the "
                           + Amounts.display(base, paidOut)
-                          + " cash refund. Refund by mobile money, a voucher"
-                          + (sale.getCustomerUid() != null ? " or the customer's account" : "")
+                          + " cash refund. Refund by "
+                          + (sale.getCustomerUid() != null
+                              ? "mobile money, a voucher or the customer's account"
+                              : "mobile money or a voucher")
                           + " instead.",
                       "cashRefundMethod")
                   .with("available", available)
@@ -896,6 +904,87 @@ class SaleServiceImpl implements SaleService {
                   .with("cashierName", drawer.shift().getCashierName())
                   .with("alternatives", alternatives);
             });
+  }
+
+  /**
+   * The drawer a cash refund of {@code paidOut} is paid from, when it holds less than that: the
+   * case {@code refund_exceeds_drawer} refuses. Empty when the drawer holds it, when no drawer is
+   * kept, or when nothing is paid in cash.
+   */
+  private Optional<ShiftsImpl.Drawer> shortDrawer(Sale sale, BigDecimal paidOut) {
+    if (paidOut.signum() <= 0) {
+      return Optional.empty();
+    }
+    return shifts
+        .drawerFor(sale.getCreatedByUid())
+        .filter(drawer -> paidOut.compareTo(drawer.cash()) > 0);
+  }
+
+  /**
+   * The owner's decision of 6 Dec 2026 (api#154): the cash share is paid another way ({@code
+   * cashRefundMethod}) only when a plain cash refund would be refused with {@code
+   * refund_exceeds_drawer}. When the drawer holds the cash, when no drawer is kept, or when the
+   * refund pays nothing in cash, 422 {@code cash_refund_method_not_needed} on {@code
+   * cashRefundMethod}, with {@code cashRefund} (and {@code available} when a drawer is kept). A
+   * refund paid in a foreign currency never gets here (that is refused first).
+   */
+  private void requireCashRefundMethodNeeded(
+      Sale sale, List<RefundSplit.Share> owed, PaymentMethod method) {
+    BigDecimal cash =
+        Amounts.money(
+            owed.stream()
+                .filter(share -> share.tender().method() == PaymentMethod.CASH)
+                .map(RefundSplit.Share::amount)
+                .reduce(Amounts.ZERO, BigDecimal::add));
+    Optional<ShiftsImpl.Drawer> drawer =
+        cash.signum() > 0 ? shifts.drawerFor(sale.getCreatedByUid()) : Optional.empty();
+    if (drawer.filter(d -> cash.compareTo(d.cash()) > 0).isPresent()) {
+      return;
+    }
+    String base = currencies.baseCurrency();
+    String detail;
+    if (cash.signum() <= 0) {
+      detail = "This refund pays nothing in cash, so there is no cash share to pay another way.";
+    } else if (drawer.isPresent()) {
+      detail =
+          "The drawer holds "
+              + Amounts.display(base, Amounts.money(drawer.get().cash().max(BigDecimal.ZERO)))
+              + ", enough for the "
+              + Amounts.display(base, cash)
+              + " cash refund. Pay it in cash; another way is only for cash the drawer cannot"
+              + " pay.";
+    } else {
+      detail =
+          "No till drawer is kept here, so the "
+              + Amounts.display(base, cash)
+              + " cash refund is paid in cash; another way is only for cash the drawer cannot"
+              + " pay.";
+    }
+    Refusal refusal =
+        Refusal.invalid("cash_refund_method_not_needed", detail, "cashRefundMethod")
+            .with("method", method)
+            .with("cashRefund", cash);
+    if (drawer.isPresent()) {
+      refusal = refusal.with("available", Amounts.money(drawer.get().cash().max(BigDecimal.ZERO)));
+    }
+    throw refusal;
+  }
+
+  /**
+   * The customer's phone number or the M-Pesa transaction code a mobile money refund was paid to
+   * (api#154), trimmed; 422 {@code refund_reference_required} on {@code refundReference} when
+   * missing.
+   */
+  private static String mobileRefundReference(String asked) {
+    String reference = Checks.optionalText(asked, "refundReference", 64);
+    if (reference == null) {
+      throw Refusal.invalid(
+          "refund_reference_required",
+          "A mobile money refund names where the money went: the customer's phone number or the"
+              + " M-Pesa transaction code.",
+          "refundReference");
+    }
+    return reference;
   }
 
   /** The cost of the units the return holds in quarantine, out of stock until released. */
@@ -909,15 +998,22 @@ class SaleServiceImpl implements SaleService {
   /**
    * The owner's return rules (FRD-4): after the pharmacy's return window (days after the sale, on
    * its own calendar) a manager approves the return (LATE_RETURN, for its refund, so one approval
-   * covers both); within it, a refund above the approval limit (REFUND).
+   * covers both); within it, a refund above the approval limit (REFUND). The approval's reference
+   * is the sale's number, and names the way the cash share is paid when not in cash ({@code
+   * insteadOfCash}), such as {@code S-000123 paid by MOBILE_MONEY instead of CASH} (api#154), so
+   * the approver sees it and an approval for a cash refund does not cover one paid another way.
    */
-  private void requireApproval(Sale sale, BigDecimal refund) {
+  private void requireApproval(Sale sale, BigDecimal refund, PaymentMethod insteadOfCash) {
     LocalDate soldOn = LocalDate.ofInstant(sale.getCreatedAt(), calendar.zone());
     long days = java.time.temporal.ChronoUnit.DAYS.between(soldOn, calendar.today());
+    String reference =
+        insteadOfCash == null
+            ? sale.getNumber()
+            : sale.getNumber() + " paid by " + insteadOfCash.name() + " instead of CASH";
     if (days > settings.returnWindowDays()) {
-      approvals.require(ApprovalActions.LATE_RETURN, refund, sale.getNumber());
+      approvals.require(ApprovalActions.LATE_RETURN, refund, reference);
     } else {
-      approvals.require(ApprovalActions.REFUND, refund, sale.getNumber());
+      approvals.require(ApprovalActions.REFUND, refund, reference);
     }
   }
 
