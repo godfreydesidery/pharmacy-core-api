@@ -33,6 +33,7 @@ public interface PriceListItemRepository extends JpaRepository<PriceListItem, Lo
   @Query(
       "select i.productUid, min(i.price) from PriceListItem i where i.priceList.active = true"
           + " and i.priceList.heldAt is null"
+          + " and (i.priceList.startCheckOn is null or i.priceList.startCheckOn > :day)"
           + " and (i.priceList.validFrom is null or i.priceList.validFrom <= :day)"
           + " and (i.priceList.validTo is null or i.priceList.validTo >= :day)"
           + " and i.productUid in :products group by i.productUid")

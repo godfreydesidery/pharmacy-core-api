@@ -154,6 +154,21 @@ class PlanStartCheckTest extends IntegrationTest {
     for (String uid : List.of(wholesale, hospital, retail)) {
       startTomorrowIsToday(uid);
     }
+    String quote =
+        """
+        {"customerUid":"%s",%s"lines":[{"productUid":"%s","quantity":1}]}
+        """;
+    // api#155: until the job has checked it, a plan on its first day does not price sales (the
+    // clinic gets Normal, not the unapproved 55000), and is not offered as the default plan.
+    Response unchecked = cashier.post("/api/v1/pos/prices", quote.formatted(clinic, "", insulin));
+    assertThat(unchecked.expect(200).string("$.data[0].source")).isEqualTo("RETAIL");
+    assertThat(unchecked.read("$.data[0].unitPrice", Double.class)).isEqualTo(66_000.0);
+    assertThat(
+            cashier
+                .get("/api/v1/pos/price-plans?customerUid=" + clinic)
+                .expect(200)
+                .string("$.data.defaultPlan.name"))
+        .isEqualTo("Normal Sale");
     Api.eventually(
         () -> {
           runJob();
@@ -194,10 +209,6 @@ class PlanStartCheckTest extends IntegrationTest {
 
     // Sales do not use it: the clinic (wholesale) is priced at Normal, even when the held plan is
     // asked for by name.
-    String quote =
-        """
-        {"customerUid":"%s",%s"lines":[{"productUid":"%s","quantity":1}]}
-        """;
     Response normal = cashier.post("/api/v1/pos/prices", quote.formatted(clinic, "", insulin));
     assertThat(normal.expect(200).string("$.data[0].source")).isEqualTo("RETAIL");
     assertThat(normal.read("$.data[0].unitPrice", Double.class)).isEqualTo(66_000.0);

@@ -220,7 +220,9 @@ class NotificationReactions {
                     manager,
                     EnumSet.of(Channel.IN_APP, Channel.EMAIL),
                     params,
-                    TemplateKeys.FX_RATE_HELD + ":" + pair));
+                    // One message per held rate (api#156): a second rate held for the pair
+                    // within 24 hours is news too.
+                    TemplateKeys.FX_RATE_HELD + ":" + event.pendingUid()));
           }
         });
   }

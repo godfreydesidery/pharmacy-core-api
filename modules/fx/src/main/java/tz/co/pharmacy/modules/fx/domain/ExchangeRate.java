@@ -35,7 +35,14 @@ public class ExchangeRate extends TenantEntity {
     this.source = source;
   }
 
+  /**
+   * The source's new rate for the day. The same rate again changes nothing, so it is not taken for
+   * a newer decision than a rate saved since (QA-FX-3, api#153: the rate changed last is in use).
+   */
   public void replaceRate(BigDecimal rate) {
+    if (this.rate != null && this.rate.compareTo(rate) == 0) {
+      return;
+    }
     this.rate = rate;
   }
 }

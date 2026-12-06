@@ -481,8 +481,10 @@ class ExchangeRatesImpl implements ExchangeRates {
   }
 
   private Optional<ExchangeRate> find(String base, String quote, LocalDate on) {
-    return rates.findFirstByBaseAndQuoteAndEffectiveOnLessThanEqualOrderByEffectiveOnDescIdDesc(
-        base, quote, on);
+    return rates
+        .inUseOn(base, quote, on, org.springframework.data.domain.PageRequest.of(0, 1))
+        .stream()
+        .findFirst();
   }
 
   private ExchangeRate save(

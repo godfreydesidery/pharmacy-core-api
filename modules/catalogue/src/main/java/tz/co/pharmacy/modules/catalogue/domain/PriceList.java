@@ -142,7 +142,16 @@ public class PriceList extends TenantEntity {
     this.startCheckOn = startCheckOn;
   }
 
-  /** Switched on, in its dates on {@code day}, and not held: it prices sales that day. */
+  /**
+   * Whether it prices sales on {@code day}: {@link #validOn} and its start, if still to check, not
+   * yet due. A plan whose first day has come before the start check has judged it prices nothing
+   * until then (QA-PRICE-11, api#155): its deep prices are not used unapproved.
+   */
+  public boolean pricesOn(LocalDate day) {
+    return validOn(day) && (startCheckOn == null || day.isBefore(startCheckOn));
+  }
+
+  /** Switched on, in its dates on {@code day}, and not held. */
   public boolean validOn(LocalDate day) {
     return active
         && heldAt == null

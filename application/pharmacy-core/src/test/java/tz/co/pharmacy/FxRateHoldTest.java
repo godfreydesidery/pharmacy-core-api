@@ -174,6 +174,8 @@ class FxRateHoldTest extends IntegrationTest {
     String second = pending.string("$.data[0].uid");
     assertThat(second).isNotEqualTo(first);
     assertThat(pending.read("$.data[0].rate", Double.class)).isEqualTo(4000.0);
+    // api#156: the second held rate is announced too, within the same 24 hours.
+    eventually(() -> heldNotices(manager) == 2);
     Response replaced = manager.post("/api/v1/fx/rates/pending/" + first + "/accept", "{}");
     assertThat(replaced.expect(409).string("$.outcome")).isEqualTo("REPLACED");
 
@@ -242,6 +244,47 @@ class FxRateHoldTest extends IntegrationTest {
                 .expect(200)
                 .read("$.data.length()", Integer.class))
         .isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "QA-FX-3 (api#153): on one day the rate decided last is in use: a manual rate after a"
+          + " refresh, then an accepted held rate; an unchanged refresh does not undo a manual rate")
+  void theRateDecidedLastIsInUse() {
+    String today = LocalDate.now(DAR).toString();
+    // Rates whose reciprocals the test feed holds exactly (1/2600 has none). A refresh within
+    // 20% stores the provider's rate of the day and uses it.
+    feed("2560");
+    assertThat(refresh(manager)).hasSize(1);
+    assertThat(latestUsd()).isEqualTo(2560.0);
+    // A manager's rate of the same day, saved after it, is in use.
+    manager
+        .post(
+            "/api/v1/fx/rates",
+            "{\"base\":\"USD\",\"quote\":\"TZS\",\"rate\":2700,\"effectiveOn\":\"%s\"}"
+                .formatted(today))
+        .expect(201);
+    assertThat(latestUsd()).isEqualTo(2700.0);
+    // The provider's same rate again changes nothing: the manager's rate stays in use.
+    refresh(manager);
+    assertThat(latestUsd()).isEqualTo(2700.0);
+
+    // A refresh past 20% of 2700 is held; accepted, it is in use from now on (it rewrites the
+    // provider's row of the day, older than the manager's).
+    feed("4000");
+    assertThat(refresh(manager)).isEmpty();
+    String uid = manager.get("/api/v1/fx/rates/pending").expect(200).string("$.data[0].uid");
+    manager.post("/api/v1/fx/rates/pending/" + uid + "/accept", "{}").expect(200);
+    assertThat(latestUsd()).isEqualTo(4000.0);
+    // …and the next refresh of that rate is not held again.
+    refresh(manager);
+    assertThat(
+            manager
+                .get("/api/v1/fx/rates/pending")
+                .expect(200)
+                .read("$.data.length()", Integer.class))
+        .isZero();
+    assertThat(latestUsd()).isEqualTo(4000.0);
   }
 
   // ------------------------------------------------------------------ helpers

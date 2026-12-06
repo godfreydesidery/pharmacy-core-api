@@ -2,7 +2,6 @@ package tz.co.pharmacy.modules.catalogue.application;
 
 import java.time.LocalDate;
 import java.util.UUID;
-import tz.co.pharmacy.modules.catalogue.domain.PriceList;
 import tz.co.pharmacy.modules.catalogue.persistence.PriceListRepository;
 
 /**
@@ -22,8 +21,15 @@ final class PlanStarts {
     return !priced && active && validFrom != null && today.isBefore(validFrom) ? validFrom : null;
   }
 
-  /** Whether the plan {@code planUid} is held (null, or no such plan: not held). */
-  static boolean held(PriceListRepository lists, UUID planUid) {
-    return planUid != null && lists.planByUid(planUid).map(PriceList::isHeld).orElse(false);
+  /**
+   * Whether the plan {@code planUid} is held on {@code day}, or its start is due and not yet
+   * checked (QA-PRICE-11, api#155): either way it prices nothing (null, or no such plan: not held).
+   */
+  static boolean held(PriceListRepository lists, UUID planUid, LocalDate day) {
+    return planUid != null
+        && lists
+            .planByUid(planUid)
+            .map(l -> l.isHeld() || (l.validOn(day) && !l.pricesOn(day)))
+            .orElse(false);
   }
 }

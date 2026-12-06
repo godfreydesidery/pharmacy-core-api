@@ -478,7 +478,7 @@ class PricingServiceImpl implements PricingService {
           .forEach(b -> branch.put(b.getProductUid(), b.getPrice()));
     }
     Optional<PriceList> list =
-        plan == null || PlanStarts.held(lists, plan.planUid())
+        plan == null || PlanStarts.held(lists, plan.planUid(), day)
             ? listFor(customerUid, customerType, day)
             : plan.planUid() == null ? Optional.empty() : Optional.of(chosen(plan.planUid(), day));
     // PERF-11: only these products' prices in the plan, never the whole plan.
@@ -583,7 +583,7 @@ class PricingServiceImpl implements PricingService {
   private PriceList chosen(UUID planUid, LocalDate day) {
     return lists
         .planByUid(planUid)
-        .filter(l -> l.validOn(day))
+        .filter(l -> l.pricesOn(day))
         .orElseThrow(
             () ->
                 Refusal.invalid(
@@ -613,7 +613,7 @@ class PricingServiceImpl implements PricingService {
         "NORMAL".equalsIgnoreCase(requested.trim())
             ? null
             : tz.co.pharmacy.platform.kernel.Uids.parse(requested.trim(), "pricePlan");
-    if (java.util.Objects.equals(wanted, own.uid()) || PlanStarts.held(lists, wanted)) {
+    if (java.util.Objects.equals(wanted, own.uid()) || PlanStarts.held(lists, wanted, day)) {
       // A held plan prices nothing: the sale takes the prices it would without it.
       return new ResolvedPlan(ownChoice, own, own);
     }
@@ -632,7 +632,7 @@ class PricingServiceImpl implements PricingService {
     if (payerUid != null) {
       Optional<PriceList> insurer =
           lists.plansOfPayer(payerUid).stream()
-              .filter(l -> l.validOn(day))
+              .filter(l -> l.pricesOn(day))
               .max(Comparator.comparing(PriceList::getCreatedAt));
       if (insurer.isPresent()) {
         return planView(insurer.get());
@@ -1195,7 +1195,7 @@ class PricingServiceImpl implements PricingService {
     if (customerUid != null) {
       Optional<PriceList> own =
           lists.plansOfCustomer(customerUid).stream()
-              .filter(l -> l.validOn(day))
+              .filter(l -> l.pricesOn(day))
               .max(Comparator.comparing(PriceList::getCreatedAt));
       if (own.isPresent()) {
         return own;
@@ -1205,7 +1205,7 @@ class PricingServiceImpl implements PricingService {
       return Optional.empty();
     }
     return lists.plansOfType(customerType).stream()
-        .filter(l -> l.validOn(day))
+        .filter(l -> l.pricesOn(day))
         .max(Comparator.comparing(PriceList::getCreatedAt));
   }
 
