@@ -18,6 +18,7 @@ import tz.co.pharmacy.delivery.api.ApiResponse;
 import tz.co.pharmacy.delivery.edge.EdgeFilter;
 import tz.co.pharmacy.modules.access.ports.inbound.Approvers;
 import tz.co.pharmacy.platform.approval.ApprovalActions;
+import tz.co.pharmacy.platform.approval.ApprovalReference;
 import tz.co.pharmacy.platform.approval.Approvals;
 import tz.co.pharmacy.platform.kernel.Checks;
 import tz.co.pharmacy.platform.kernel.ExecutionContext;
@@ -64,7 +65,7 @@ public class ApprovalHandler {
     if (amount.signum() < 0) {
       throw Refusal.invalid("invalid_amount", "amount cannot be negative.", "amount");
     }
-    String reference = Checks.optionalText(given.reference(), "reference", 200);
+    String reference = Checks.optionalText(given.reference(), "reference", ApprovalReference.MAX);
     Approvers.Approver approver =
         approvers.verify(given.login(), given.password(), given.code(), EdgeFilter.client(request));
     Approvals.Granted granted =

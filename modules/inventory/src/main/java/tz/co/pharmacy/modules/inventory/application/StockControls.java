@@ -8,8 +8,6 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tz.co.pharmacy.modules.inventory.domain.Batch;
 import tz.co.pharmacy.modules.inventory.domain.ProductRecord;
 import tz.co.pharmacy.modules.inventory.persistence.MovementRepository;
@@ -28,17 +26,15 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  * a write-off's note, and one approval per document.
  *
  * <p>A document that writes off several lines (a destruction, a stock-take, a transfer's shortfall)
- * is approved once, for its total, and its lines are then written off {@link #covered}; a file
- * import is approved once per action for the whole file ({@link #requireOnce}). Neither keeps
- * anything beyond the call or the transaction, so any instance may serve any request.
+ * is approved once, for its total, and its lines are then written off {@link #covered}; an import
+ * of opening stock is approved for the whole file ({@link LateOpenings}). Neither keeps anything
+ * beyond the call or the transaction, so any instance may serve any request.
  */
 @Component
 class StockControls {
 
   /** Set while a document's own approval covers the write-offs of its lines. */
   private static final ThreadLocal<Boolean> COVERED = new ThreadLocal<>();
-
-  private static final String ONCE = StockControls.class.getName() + ".approved.";
 
   /**
    * QA-STOCK-2: a cost below this share of the product's Normal selling price does not value a
@@ -136,11 +132,18 @@ class StockControls {
    * A product with no cost and no Normal price is worth 0 here (nothing to judge it on).
    */
   BigDecimal approvalUnitValue(Batch batch) {
-    java.util.UUID product = batch.getProductUid();
+    return approvalUnitValue(batch.getProductUid(), batch.getUnitCost());
+  }
+
+  /**
+   * {@link #approvalUnitValue(Batch)} of units of {@code product} at {@code unitCost}, before they
+   * have a batch (QA-STOCK-5: late opening stock).
+   */
+  BigDecimal approvalUnitValue(UUID product, BigDecimal unitCost) {
     BigDecimal normal = normalPrice(product);
     BigDecimal floor = normal.multiply(COST_FLOOR_SHARE);
-    if (values(batch.getUnitCost(), floor)) {
-      return batch.getUnitCost();
+    if (values(unitCost, floor)) {
+      return unitCost;
     }
     List<BigDecimal> latest = movements.receiptCosts(product, PageRequest.of(0, 1));
     if (!latest.isEmpty() && values(latest.getFirst(), floor)) {
@@ -188,28 +191,6 @@ class StockControls {
     return approvals
         .require(action, amount, reference)
         .map(approver -> new Approver(approver.name(), approver.uid(), approver.selfApproved()));
-  }
-
-  /**
-   * As {@link #approve}, once per action in the transaction: the rows of an import are approved
-   * together. The mark lives in the transaction's resources and goes with it.
-   */
-  void requireOnce(String action, BigDecimal value, String reference) {
-    String key = ONCE + action;
-    if (TransactionSynchronizationManager.hasResource(key)) {
-      return;
-    }
-    approve(action, value, reference);
-    if (TransactionSynchronizationManager.isSynchronizationActive()) {
-      TransactionSynchronizationManager.bindResource(key, Boolean.TRUE);
-      TransactionSynchronizationManager.registerSynchronization(
-          new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-              TransactionSynchronizationManager.unbindResourceIfPossible(key);
-            }
-          });
-    }
   }
 
   /** Runs the write-offs of a document whose approval was taken for its total. */

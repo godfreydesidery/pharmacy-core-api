@@ -18,6 +18,11 @@ import tz.co.pharmacy.modules.inventory.ports.inbound.StockService;
 /**
  * Opening stock at the current branch: one row per batch, the product named by its Code. Each row
  * adds stock as the Opening stock screen does; an empty unit cost takes the product's cost.
+ *
+ * <p>In a branch that has traded, the file needs one LATE_OPENING_STOCK approval for all its rows
+ * (QA-IMP-2): amount the sum of the lines' values (each valued as a write-off is, so a line at cost
+ * 0 is not worth 0), reference {@code Opening stock: <first line> and N more #<digest>}, the digest
+ * covering every row; its {@code items} list the lines.
  */
 @Component
 class OpeningStockImport implements Importer<OpeningStockImport.Plan> {
@@ -120,7 +125,15 @@ class OpeningStockImport implements Importer<OpeningStockImport.Plan> {
 
       @Override
       public void save(Plan plan) {
+        // QA-IMP-2: in a branch that has traded, the file's lines are approved together, for
+        // their total and naming them, in finish.
+        stock.openingStockTogether();
         stock.openingStock(plan.command());
+      }
+
+      @Override
+      public void finish() {
+        stock.requireOpeningStockApproval();
       }
     };
   }

@@ -31,7 +31,9 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  * late opening stock do): without {@code X-Approval} the report lists {@code approval_required} and
  * nothing is saved (QA-PRICE-1). Prices the file leaves as they are never ask again. The problem
  * and the report's {@code approvals} name the approval: DEEP_PROMOTION, the file's deepest percent
- * below Normal as its amount, the plan's name as its reference (QA-IMP-1).
+ * below Normal as its amount (QA-IMP-1), and as its reference the plan's name, the deepest price
+ * and how many more, and a digest of every deep price, so it approves only this file (QA-IMP-2);
+ * its {@code items} list the deep prices.
  */
 @Component
 class PriceListImport {

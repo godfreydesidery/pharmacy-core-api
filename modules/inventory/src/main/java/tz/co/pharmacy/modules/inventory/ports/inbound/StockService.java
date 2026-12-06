@@ -11,10 +11,29 @@ public interface StockService {
 
   /**
    * An opening balance (type OPENING). Free while the branch has had no sale, goods receipt or
-   * transfer in; afterwards it needs a manager (403 approval_required, LATE_OPENING_STOCK). Into an
-   * existing batch it must come at the batch's unit cost: 422 batch_cost_differs.
+   * transfer in; afterwards it needs a manager (403 approval_required, LATE_OPENING_STOCK): amount
+   * the line's value (its unit cost when that can value it, else the latest receipt cost, average
+   * held cost or Normal price, times the quantity: a line at cost 0 is not worth 0), reference
+   * {@code Opening stock <name> (<code>) <batch> × <quantity>} (QA-STOCK-5). Into an existing batch
+   * it must come at the batch's unit cost: 422 batch_cost_differs.
    */
   MovementView openingStock(ReceiveStockCommand command);
+
+  /**
+   * For an import (QA-IMP-2): from now to the end of the current transaction, the late opening
+   * lines {@link #openingStock} would approve one by one are collected and approved once by {@link
+   * #requireOpeningStockApproval()}: amount the sum of their values, reference {@code Opening
+   * stock: <first line> and N more #<digest>}, the digest covering every line (code, batch, expiry,
+   * quantity, unit cost, serials); the 403 lists the lines ({@code items}, {@code itemCount}).
+   * Fails closed: lines still unapproved at commit are asked for then.
+   */
+  void openingStockTogether();
+
+  /**
+   * One LATE_OPENING_STOCK approval for the lines collected since {@link #openingStockTogether()}
+   * (403 approval_required); nothing when none needs it.
+   */
+  void requireOpeningStockApproval();
 
   /**
    * Takes {@code quantity} earliest expiry first (FEFO), never from an expired batch, and records

@@ -17,7 +17,7 @@ public class Refusal extends RuntimeException {
   /**
    * Extra members of the problem (RFC 9457 §3.2 extensions), such as the action and amount of an
    * {@code approval_required}: strings, numbers or booleans, so a client can put the values into
-   * its own words (the product, the quantity available, the limit).
+   * its own words (the product, the quantity available, the limit); or a list of them.
    */
   private final java.util.Map<String, Object> extras;
 
@@ -48,7 +48,8 @@ public class Refusal extends RuntimeException {
   /**
    * The same refusal with an extra problem member {@code name}. An amount or a count stays a
    * number; a date or a time goes out as its ISO-8601 text ({@code 2026-11-23}, {@code
-   * 2026-11-23T08:00:00Z}), an enum as its name, a uid as its text.
+   * 2026-11-23T08:00:00Z}), an enum as its name, a uid as its text; a list is a list of such
+   * values.
    */
   public Refusal with(String name, Object value) {
     java.util.Map<String, Object> more = new java.util.LinkedHashMap<>(extras);
@@ -73,6 +74,10 @@ public class Refusal extends RuntimeException {
       case Boolean flag -> flag;
       case String text -> text;
       case Enum<?> constant -> constant.name();
+      // A list of such values, such as the medicines an import's approval covers.
+      case java.util.List<?> list ->
+          java.util.Collections.unmodifiableList(
+              list.stream().map(Refusal::member).collect(java.util.stream.Collectors.toList()));
       default -> value.toString();
     };
   }

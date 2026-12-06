@@ -181,7 +181,7 @@ class PricingServiceImpl implements PricingService {
       if (active) {
         // Its kept prices count only when this save switches the plan on.
         requireDeepPlan(
-            name, list.getItems(), before, wasActive, adjustmentBefore, adjustment, normal);
+            name, list.getItems(), before, wasActive, adjustmentBefore, adjustment, normal, false);
       }
       PriceList saved = lists.saveAndFlush(list);
       return view(saved, names(saved.getItems().stream().map(PriceListItem::getProductUid)));
@@ -217,7 +217,15 @@ class PricingServiceImpl implements PricingService {
       }
     }
     if (active) {
-      requireDeepPlan(name, items, before, wasActive, adjustmentBefore, adjustment, normal);
+      requireDeepPlan(
+          name,
+          items,
+          before,
+          wasActive,
+          adjustmentBefore,
+          adjustment,
+          normal,
+          source == tz.co.pharmacy.modules.catalogue.domain.PriceChange.Source.IMPORT);
     }
     list.items(items);
     PriceList saved = lists.saveAndFlush(list);
@@ -1136,6 +1144,11 @@ class PricingServiceImpl implements PricingService {
    * to other customers ({@code wasActive} false), as a switched-off plan prices nothing. One
    * approval covers the save, at its deepest percent. {@code normal}: the medicines' Normal prices
    * read once they were held (QA-PRICE-5).
+   *
+   * <p>{@code imported} (QA-IMP-2): the reference names what the file prices too deep, the deepest
+   * first, as {@code <plan>: <name> (<code>): <price> and N more #<digest>}, the digest covering
+   * every such price (code, quantity break, price, percent), so an approval for one file never
+   * approves another; the 403 lists them ({@code items}).
    */
   private void requireDeepPlan(
       String reference,
@@ -1144,7 +1157,8 @@ class PricingServiceImpl implements PricingService {
       boolean wasActive,
       BigDecimal adjustmentBefore,
       BigDecimal adjustment,
-      Map<UUID, BigDecimal> normal) {
+      Map<UUID, BigDecimal> normal,
+      boolean imported) {
     BigDecimal deepest = null;
     if (adjustment != null
         && adjustment.signum() < 0
@@ -1160,10 +1174,68 @@ class PricingServiceImpl implements PricingService {
                   return old == null || i.getPrice().compareTo(old) < 0;
                 })
             .toList();
-    for (PriceListItem i : lowered) {
-      deepest = deeper(deepest, below(normal.get(i.getProductUid()), i.getPrice()));
+    record DeepItem(Product product, PriceListItem item, BigDecimal percent) {}
+    List<DeepItem> deepItems = new ArrayList<>();
+    if (!lowered.isEmpty()) {
+      Map<UUID, Product> byUid =
+          products
+              .findByUidIn(lowered.stream().map(PriceListItem::getProductUid).distinct().toList())
+              .stream()
+              .collect(Collectors.toMap(Product::getUid, Function.identity()));
+      for (PriceListItem i : lowered) {
+        Product product = byUid.get(i.getProductUid());
+        BigDecimal percent =
+            below(normal.get(i.getProductUid()), i.getPrice());
+        deepest = deeper(deepest, percent);
+        if (product != null && deep.deep(percent)) {
+          deepItems.add(new DeepItem(product, i, percent));
+        }
+      }
     }
-    requireDeep(deepest, reference);
+    if (!imported || deepItems.isEmpty() || !deep.deep(deepest)) {
+      requireDeep(deepest, reference);
+      return;
+    }
+    List<DeepItem> ordered =
+        deepItems.stream()
+            .sorted(
+                Comparator.comparing(DeepItem::percent)
+                    .reversed()
+                    .thenComparing(d -> d.product().getSku() == null ? "" : d.product().getSku())
+                    .thenComparing(d -> d.item().getMinQuantity()))
+            .toList();
+    List<String> shown =
+        ordered.stream()
+            .map(
+                d ->
+                    tz.co.pharmacy.platform.approval.ApprovalReference.product(
+                            d.product().getName(), d.product().getSku())
+                        + (d.item().getMinQuantity() > 1
+                            ? " (" + d.item().getMinQuantity() + "+)"
+                            : "")
+                        + ": "
+                        + Amounts.money(d.item().getPrice()).toPlainString()
+                        + ", "
+                        + d.percent().toPlainString()
+                        + "%")
+            .toList();
+    List<String> content =
+        ordered.stream()
+            .map(
+                d ->
+                    d.product().getSku()
+                        + "\t"
+                        + d.item().getMinQuantity()
+                        + "\t"
+                        + Amounts.money(d.item().getPrice()).toPlainString()
+                        + "\t"
+                        + d.percent().toPlainString())
+            .toList();
+    String head = tz.co.pharmacy.platform.approval.ApprovalReference.fit(reference, 60) + ": ";
+    deep.require(
+        deepest,
+        tz.co.pharmacy.platform.approval.ApprovalReference.of(head, shown, content),
+        shown);
   }
 
   /**
