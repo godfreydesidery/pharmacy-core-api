@@ -1428,7 +1428,11 @@ class SaleServiceImpl implements SaleService {
                             r.getMethod(),
                             r.getAmount(),
                             shownReference(r.getMethod(), r.getReference()),
-                            r.getInsteadOf()))
+                            r.getInsteadOf(),
+                            r.getOriginalReference() == null
+                                ? null
+                                : tz.co.pharmacy.modules.sales.events.VoucherIssued.masked(
+                                    r.getOriginalReference())))
                 .toList(),
         saleReturn.getFiscalStatus(),
         saleReturn.getFiscalReference(),

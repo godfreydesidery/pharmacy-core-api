@@ -13455,6 +13455,9 @@
             "enum" : [ "CASH", "CARD", "MOBILE_MONEY", "INSURANCE", "CREDIT", "ACCOUNT_CREDIT", "BANK_TRANSFER", "CHEQUE", "VOUCHER" ],
             "type" : "string"
           },
+          "originalReference" : {
+            "type" : "string"
+          },
           "reference" : {
             "type" : "string"
           }

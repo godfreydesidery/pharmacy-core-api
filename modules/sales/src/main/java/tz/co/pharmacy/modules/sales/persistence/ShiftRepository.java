@@ -36,10 +36,13 @@ public interface ShiftRepository
           + " and s.status = 'OPEN'")
   Optional<Shift> lockOpen(@Param("branch") UUID branchUid, @Param("cashier") UUID cashierUid);
 
-  /** The branch's open shifts, locked FOR UPDATE: a cash refund weighs one of their drawers. */
+  /** The branch's open shifts, oldest first: a cash refund is paid from one of their drawers. */
+  List<Shift> findByBranchUidAndStatusOrderByIdAsc(UUID branchUid, String status);
+
+  /** A shift locked FOR UPDATE: the drawer a cash refund weighs. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @Query("select s from Shift s where s.branchUid = :branch and s.status = 'OPEN' order by s.id")
-  List<Shift> lockOpenAt(@Param("branch") UUID branchUid);
+  @Query("select s from Shift s where s.uid = :uid")
+  Optional<Shift> lockByUid(@Param("uid") UUID uid);
 
   List<Shift> findTop100ByBranchUidOrderByIdDesc(UUID branchUid);
 

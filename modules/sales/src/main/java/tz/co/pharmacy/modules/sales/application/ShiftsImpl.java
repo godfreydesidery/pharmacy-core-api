@@ -90,13 +90,14 @@ class ShiftsImpl implements Shifts {
    * The drawer a cash refund at this branch now is paid from, by the rule the shift figures count
    * refunds with: the refunder's open shift; else that of the cashier who made the sale ({@code
    * sellerUid}), if open; else the branch's only open shift; else none (no drawer is kept: the
-   * pharmacy does not require shifts and nobody has one open here). The branch's open shifts are
-   * locked FOR UPDATE, so two refunds cannot both spend the same cash. {@code cash} is the expected
-   * cash a close would count now: float + cash taken + vouchers sold for cash − change − cash
-   * refunds.
+   * pharmacy does not require shifts and nobody has one open here). That one shift is locked FOR
+   * UPDATE (only it, so two refunds never wait on each other's drawers), and two refunds cannot
+   * both spend the same cash. {@code cash} is the expected cash a close would count now: float +
+   * cash taken + vouchers sold for cash − change − cash refunds.
    */
   Optional<Drawer> drawerFor(UUID sellerUid) {
-    java.util.List<Shift> open = shifts.lockOpenAt(ExecutionContext.requireBranch());
+    java.util.List<Shift> open =
+        shifts.findByBranchUidAndStatusOrderByIdAsc(ExecutionContext.requireBranch(), "OPEN");
     UUID refunder = ExecutionContext.actor().uid();
     Optional<Shift> drawer =
         open.stream()
@@ -111,7 +112,10 @@ class ShiftsImpl implements Shifts {
     if (drawer.isEmpty() && open.size() == 1) {
       drawer = Optional.of(open.getFirst());
     }
-    return drawer.map(s -> new Drawer(s, figures(s, clock.instant()).expected(s)));
+    return drawer
+        .flatMap(s -> shifts.lockByUid(s.getUid()))
+        .filter(s -> "OPEN".equals(s.getStatus()))
+        .map(s -> new Drawer(s, figures(s, clock.instant()).expected(s)));
   }
 
   @Override
