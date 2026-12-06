@@ -3,9 +3,11 @@ package tz.co.pharmacy.delivery.api.v1.finance;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,6 +22,7 @@ import tz.co.pharmacy.modules.fx.ports.inbound.Currencies;
 import tz.co.pharmacy.modules.fx.ports.inbound.CurrencyView;
 import tz.co.pharmacy.modules.fx.ports.inbound.ExchangeRates;
 import tz.co.pharmacy.modules.fx.ports.inbound.LatestRateView;
+import tz.co.pharmacy.modules.fx.ports.inbound.PendingRateView;
 import tz.co.pharmacy.modules.fx.ports.inbound.RateCommand;
 import tz.co.pharmacy.modules.fx.ports.inbound.RateView;
 import tz.co.pharmacy.platform.kernel.Page;
@@ -81,11 +84,53 @@ public class FxHandler {
         "Exchange rate recorded");
   }
 
-  /** Pulls today's rates of the accepted currencies from the configured provider. */
+  /**
+   * Pulls today's rates of the accepted currencies from the configured provider and returns those
+   * stored and used. A rate more than the allowed change (20%) from the rate in use is held, not
+   * used: see {@code GET /fx/rates/pending}.
+   */
   @PostMapping("/fx/rates/refresh")
   @Access(scope = AccessScope.TENANT, permission = "finance.manage")
   public ApiResponse<List<RateView>> refresh() {
     return ApiResponse.ok(rates.refresh(), "Exchange rates refreshed");
+  }
+
+  /**
+   * The rates the automatic refresh held because they are more than the allowed change from the
+   * rate in use, newest first: each waits for a manager to accept or reject it, and the old rate
+   * stays in use meanwhile.
+   */
+  @GetMapping("/fx/rates/pending")
+  @Access(scope = AccessScope.TENANT, permission = "finance.view")
+  public ApiResponse<List<PendingRateView>> pending() {
+    return ApiResponse.ok(rates.pending(), "Held exchange rates retrieved");
+  }
+
+  /**
+   * A manager (finance.manage and approvals.grant) accepts a held rate: it is recorded from today
+   * and used; audited EXCHANGE_RATE_ACCEPTED. 404 pending_rate_not_found; 409 pending_rate_settled
+   * when it was already settled.
+   */
+  @PostMapping("/fx/rates/pending/{uid}/accept")
+  @Access(
+      scope = AccessScope.TENANT,
+      permission = "finance.manage",
+      allOf = {"approvals.grant"})
+  public ApiResponse<RateView> accept(@PathVariable UUID uid) {
+    return ApiResponse.ok(rates.accept(uid), "Exchange rate accepted");
+  }
+
+  /**
+   * A manager (finance.manage and approvals.grant) rejects a held rate: it is never used; audited
+   * EXCHANGE_RATE_REJECTED. Refuses as accept.
+   */
+  @PostMapping("/fx/rates/pending/{uid}/reject")
+  @Access(
+      scope = AccessScope.TENANT,
+      permission = "finance.manage",
+      allOf = {"approvals.grant"})
+  public ApiResponse<PendingRateView> reject(@PathVariable UUID uid) {
+    return ApiResponse.ok(rates.reject(uid), "Held exchange rate rejected");
   }
 
   /** Units of {@code quote} per 1 {@code base}, such as base USD, quote TZS, rate 2650. */
