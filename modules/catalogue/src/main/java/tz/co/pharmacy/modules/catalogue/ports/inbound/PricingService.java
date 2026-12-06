@@ -185,6 +185,12 @@ public interface PricingService {
   List<PlanView> plans();
 
   /**
+   * As {@link #plans}, for the till's picker on {@code on}: each says whether it prices sales that
+   * day and, when not, why (a held plan, or one on its unchecked first day, is priced as Normal).
+   */
+  List<TillPlanView> tillPlans(LocalDate on);
+
+  /**
    * The pricing grid: every active medicine with its Normal Sale price and its price in each plan,
    * filtered by text (name, code, barcode) and category; {@code missingOnly} keeps the medicines
    * that some plan without a rule has no price for.
@@ -296,6 +302,37 @@ public interface PricingService {
       String payerName) {
     public static PlanView normal() {
       return new PlanView(null, "Normal Sale", BigDecimal.ZERO, null, null, null, null, null);
+    }
+  }
+
+  /**
+   * A plan as the till lists it: {@link PlanView}'s fields, {@code available} when it prices sales
+   * today, and when not {@code unavailableReason}: {@code HELD} (waiting for a manager), {@code
+   * STARTING} (its first day, not yet checked) or {@code OUT_OF_DATES}.
+   */
+  record TillPlanView(
+      UUID uid,
+      String name,
+      BigDecimal rulePercent,
+      String customerType,
+      UUID customerUid,
+      String customerName,
+      UUID payerUid,
+      String payerName,
+      boolean available,
+      String unavailableReason) {
+    public static TillPlanView of(PlanView p, String unavailableReason) {
+      return new TillPlanView(
+          p.uid(),
+          p.name(),
+          p.rulePercent(),
+          p.customerType(),
+          p.customerUid(),
+          p.customerName(),
+          p.payerUid(),
+          p.payerName(),
+          unavailableReason == null,
+          unavailableReason);
     }
   }
 

@@ -243,21 +243,22 @@ public class PricingHandler {
   public ApiResponse<TillPlans> tillPlans(
       @RequestParam(required = false) UUID customerUid,
       @RequestParam(required = false) UUID memberUid) {
+    java.time.LocalDate today = calendar.today();
     PricingService.PlanView own =
         pricing.defaultPlan(
-            customerUid,
-            customerType(customerUid),
-            payerOf(customerUid, memberUid),
-            calendar.today());
+            customerUid, customerType(customerUid), payerOf(customerUid, memberUid), today);
     return ApiResponse.ok(
         new TillPlans(
-            own, pricing.plans(), ExecutionContext.permits(PricingService.CHANGE_PLAN_PERMISSION)),
+            own,
+            pricing.tillPlans(today),
+            ExecutionContext.permits(PricingService.CHANGE_PLAN_PERMISSION)),
         "Pricing plans retrieved");
   }
 
+  /** {@code plans}: each with {@code available} and, when false, {@code unavailableReason}. */
   public record TillPlans(
       PricingService.PlanView defaultPlan,
-      List<PricingService.PlanView> plans,
+      List<PricingService.TillPlanView> plans,
       boolean canChange) {}
 
   /** Normal Sale and every active plan, for the pricing page's columns. */
