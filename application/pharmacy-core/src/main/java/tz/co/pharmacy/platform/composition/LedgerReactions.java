@@ -111,6 +111,24 @@ public class LedgerReactions {
 
   @Async
   @TransactionalEventListener
+  public void on(tz.co.pharmacy.modules.sales.events.VoucherReissued event) {
+    EventScopes.run(
+        event.metadata(),
+        SERVICE,
+        () ->
+            once(
+                () ->
+                    ledger.postVoucherReissued(
+                        event.voucherUid(),
+                        event.code(),
+                        event.replacedCode(),
+                        event.branchUid(),
+                        localDate(event.metadata().tenantUid(), event.metadata().occurredAt()),
+                        event.balance())));
+  }
+
+  @Async
+  @TransactionalEventListener
   public void on(SaleReturned event) {
     EventScopes.run(
         event.metadata(),

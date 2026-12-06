@@ -32,6 +32,20 @@ public interface Vouchers {
    */
   VoucherView voidVoucher(UUID uid, String reason);
 
+  /**
+   * A lost voucher voided and reissued (owner's decision of 6 Dec 2026): the old voucher becomes
+   * VOID with {@code reason} and names the new one ({@code replacedByVoucherUid}); a new voucher
+   * holds the old one's balance, expiry, holder and branch under a new generated code and names the
+   * old one ({@code replacesVoucherUid}). The answer is the new voucher with its code in full, the
+   * one time it is shown, as {@link #issue} does; the old code is never shown again. The books move
+   * the balance between the two inside 2300 (unchanged overall); the reissue is audited
+   * (VOUCHER_REISSUED). 422 reason_required, voucher_not_active (void or spent), voucher_expired;
+   * 404 voucher_not_found (also for another branch's voucher); above the approval limit 403
+   * approval_required, action VOUCHER_REISSUE, amount the balance, reference {@code "Voucher
+   * ••••XXXX"}.
+   */
+  VoucherView reissue(UUID uid, String reason);
+
   record IssueVoucherCommand(
       String code,
       BigDecimal value,
@@ -41,7 +55,10 @@ public interface Vouchers {
 
   /**
    * A voucher. {@code code} is masked ({@code ••••7K2Q}) everywhere but in the answer to {@link
-   * #issue}: the code spends the voucher (QA-SALES-5).
+   * #issue} and {@link #reissue}: the code spends the voucher (QA-SALES-5). {@code
+   * replacesVoucherUid}: the lost voucher this one was reissued for; {@code replacedByVoucherUid}:
+   * the voucher this one was reissued as (both null otherwise). A reissued voucher's {@code paidBy}
+   * is REISSUE.
    */
   record VoucherView(
       UUID uid,
@@ -53,5 +70,7 @@ public interface Vouchers {
       String paidBy,
       String status,
       Instant createdAt,
-      String createdBy) {}
+      String createdBy,
+      UUID replacesVoucherUid,
+      UUID replacedByVoucherUid) {}
 }
