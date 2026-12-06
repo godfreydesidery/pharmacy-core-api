@@ -60,6 +60,15 @@ spring:
       # are still delivering. Undelivered events are delivered again by the event-resubmission job
       # instead (one instance at a time, once they are pharmacy.events.resubmit-older-than old).
       republish-outstanding-events-on-restart: ${PHARMACY_EVENTS_REPUBLISH_ON_START:false}
+      # Stale claims (QA-EVT-1): a delivery the event-resubmission job claimed (RESUBMITTED) or a
+      # listener started (PROCESSING), then lost (the instance killed, the reactions' queue full),
+      # is never claimed again by Modulith as it is. Its staleness monitor turns such a publication
+      # into FAILED once pharmacy.events.claim-stale-after old, checking every
+      # pharmacy.events.stale-check-every, and the next resubmission run delivers it again.
+      staleness:
+        resubmitted: ${pharmacy.events.claim-stale-after}
+        processing: ${pharmacy.events.claim-stale-after}
+        check-interval: ${pharmacy.events.stale-check-every}
   mvc:
     problemdetails:
       enabled: false
@@ -121,7 +130,8 @@ pharmacy:
   async:
     # The pool of the @Async event reactions (ledger, read models, webhooks, notices): this many
     # threads (keep it under half the database pool) and a queue of this many; past the queue a
-    # reaction is refused and delivered again by the event-resubmission job.
+    # reaction is refused and delivered again by the event-resubmission job (one it had claimed
+    # itself once the claim is stale, pharmacy.events.claim-stale-after).
     threads: ${PHARMACY_ASYNC_THREADS:8}
     queue: ${PHARMACY_ASYNC_QUEUE:10000}
   events:
@@ -129,6 +139,13 @@ pharmacy:
     # delivered again every 5 minutes once 5 minutes old, by one instance at a time.
     resubmit-every: PT5M
     resubmit-older-than: PT5M
+    # A claimed or started delivery not finished after this long is taken as lost: marked FAILED,
+    # it is delivered again by the next resubmission run. Longer than the slowest listener (a
+    # webhook or fiscal call: seconds), so a delivery still running is rarely sent twice; were it,
+    # the listeners are idempotent per event (the journal posts each source once). Every instance
+    # checks this often (it reads the RESUBMITTED and PROCESSING rows, few, and updates the stale).
+    claim-stale-after: ${PHARMACY_EVENTS_CLAIM_STALE_AFTER:PT15M}
+    stale-check-every: ${PHARMACY_EVENTS_STALE_CHECK_EVERY:PT1M}
     # Health "ledger" turns DOWN when a ledger posting stays incomplete longer than this.
     stale-after: PT30M
   idempotency:
