@@ -41,7 +41,11 @@ public interface ExchangeRates {
   Page<RateView> list(String quote, PageQuery query);
 
   /**
-   * Records (or replaces the same day's) manual rate; source MANUAL. A rate more than {@code
+   * Records (or replaces the same day's) manual rate; source MANUAL. A rate against the tenant's
+   * base currency is recorded foreign → base only ({@code USD/TZS}, TZS per 1 USD), the direction
+   * the refresh stores and conversions read: {@code TZS/USD} is refused with 422 rate_direction
+   * (field {@code base}, members {@code expectedBase} and {@code expectedQuote}), so a pair has one
+   * row per source and day (QA-FX-6, api#159). A rate more than {@code
    * pharmacy.fx.max-rate-change-percent} (20%) from the pair's rate in force that day (direct or
    * inverse) needs a manager (QA-FX-1): 403 approval_required, action FX_RATE_JUMP, amount the
    * change in percent, reference {@code "USD/TZS 2650"} (pair and new rate), with members {@code
