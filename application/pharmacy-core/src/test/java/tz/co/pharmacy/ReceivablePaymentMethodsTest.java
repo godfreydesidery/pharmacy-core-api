@@ -17,8 +17,9 @@ import tz.co.pharmacy.support.IntegrationTest;
  * QA-FIN-9 (api#120): a customer paying their account pays with real money only. CREDIT and
  * ACCOUNT_CREDIT once gave a customer on a 0 limit spendable credit while the books moved nothing,
  * VOUCHER cut the voucher liability, INSURANCE booked an insurer debt with no claim, and an unknown
- * word posted as cash; the receivables ledger and GL 1100 then disagreed. Overpayment is left as it
- * is: capping it waits on the owner's decision.
+ * word posted as cash; the receivables ledger and GL 1100 then disagreed. The owner's decision of 6
+ * Dec 2026: a method is required, and a payment above what is owed is a deposit only when the
+ * request says so (this customer owes nothing, so every payment here is one).
  */
 class ReceivablePaymentMethodsTest extends IntegrationTest {
 
@@ -87,7 +88,13 @@ class ReceivablePaymentMethodsTest extends IntegrationTest {
     pay("MOBILE_MONEY", 3_000).expect(201);
     pay("BANK_TRANSFER", 4_000).expect(201);
     pay("CHEQUE", 5_000).expect(201);
-    pay(null, 600).expect(201); // no method named: cash, as before
+    // No method named: refused now (it once defaulted to cash), and nothing reaches the books.
+    for (String blank : java.util.Arrays.asList(null, "", "  ")) {
+      Response refused = pay(blank, 600).expect(422);
+      assertThat(refused.string("$.reason")).isEqualTo("payment_method_required");
+      assertThat(refused.string("$.field")).isEqualTo("method");
+    }
+    pay("CASH", 600).expect(201);
     assertThat(statementEntries()).hasSize(6);
     double balance =
         money(admin.get("/api/v1/receivables/accounts/" + customer).expect(200), "$.data.balance");
@@ -113,7 +120,7 @@ class ReceivablePaymentMethodsTest extends IntegrationTest {
   private Response pay(String method, double amount) {
     return admin.post(
         "/api/v1/receivables/payments",
-        "{\"customerUid\":\"%s\",\"amount\":%s,\"currency\":\"TZS\"%s}"
+        "{\"customerUid\":\"%s\",\"amount\":%s,\"currency\":\"TZS\",\"deposit\":true%s}"
             .formatted(customer, amount, method == null ? "" : ",\"method\":\"" + method + "\""));
   }
 

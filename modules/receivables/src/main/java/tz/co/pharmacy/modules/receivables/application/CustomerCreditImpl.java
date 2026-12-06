@@ -204,15 +204,43 @@ class CustomerCreditImpl implements CustomerCredit {
   @Transactional
   public EntryView receivePayment(ReceivePaymentCommand c) {
     UUID customerUid = Checks.required(c.customerUid(), "customerUid");
-    accountOf(customerUid);
+    CreditAccount account = accountOf(customerUid);
     BigDecimal paid = positive(c.amount(), "amount");
-    // QA-FIN-9: real money in only; the refusal names the request's own field, "method".
-    String method = MoneyIn.parse(c.method(), MoneyIn.CASH, "method").name();
+    // QA-FIN-9: real money in only, and named (no default to cash); the refusal names the
+    // request's own field, "method".
+    String method = MoneyIn.parse(c.method(), null, "method").name();
     LocalDate date = c.date() == null ? today() : c.date();
     String base = currency.baseCurrency();
     String paidIn =
         c.currency() == null || c.currency().isBlank() ? base : c.currency().trim().toUpperCase();
     Conversion conversion = convert(paid, paidIn, base, c.exchangeRate(), date);
+    // Held to the end of the transaction: two payments at once both see the same balance owed.
+    accounts.lockCredit(customerUid);
+    BigDecimal owed = balance(customerUid).max(BigDecimal.ZERO);
+    BigDecimal excess = conversion.base().subtract(owed);
+    if (excess.signum() > 0) {
+      if (!c.deposit()) {
+        // The owner's decision of 6 Dec 2026: more than is owed is refused, unless it is meant
+        // as a deposit (account credit to spend later).
+        throw Refusal.invalid(
+                "payment_exceeds_balance",
+                account.getCustomerName()
+                    + " owes "
+                    + Amounts.display(base, owed)
+                    + "; a payment of "
+                    + Amounts.display(base, conversion.base())
+                    + " is more. Take it as a deposit to keep the rest as account credit.",
+                "amount")
+            .with("balance", owed)
+            .with("amount", conversion.base())
+            .with("excess", excess)
+            .with("currency", base);
+      }
+      // A deposit is money the pharmacy holds for the customer: above the approval limit a
+      // manager approves it. It is booked as any credit on account (Cr 1100).
+      approvals.require(
+          ApprovalActions.CUSTOMER_DEPOSIT, excess, "Deposit for " + account.getCustomerName());
+    }
 
     String number = numbers.format("RCP", 6);
     String reference = Checks.optionalText(c.reference(), "reference", 100);

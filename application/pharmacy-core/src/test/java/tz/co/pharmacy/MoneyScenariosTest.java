@@ -164,7 +164,8 @@ class MoneyScenariosTest extends IntegrationTest {
     admin
         .post(
             "/api/v1/receivables/payments",
-            "{\"customerUid\":\"%s\",\"amount\":4000,\"method\":\"MOBILE_MONEY\",\"reference\":\"DEP-1\"}"
+            ("{\"customerUid\":\"%s\",\"amount\":4000,\"method\":\"MOBILE_MONEY\",\"reference\":\"DEP-1\","
+                    + "\"deposit\":true}")
                 .formatted(clinic))
         .expect(201);
     assertThat(balance()).isEqualTo(-4_000.0);
