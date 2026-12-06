@@ -77,6 +77,9 @@ class SupplierDebitNotesImpl implements SupplierDebitNotes {
               "goodsReceiptUid")
           .with("currency", receipt.getCurrency());
     }
+    // QA-FIN-6: more decimals than the currency has are refused, never rounded.
+    Amounts.requireMinorUnits(net, "netAmount");
+    Amounts.requireMinorUnits(vat, "vatAmount");
     if (net == null || Amounts.money(net).signum() <= 0) {
       throw Refusal.invalid("invalid_amount", "The amount must be more than zero.", "netAmount");
     }
@@ -88,12 +91,59 @@ class SupplierDebitNotesImpl implements SupplierDebitNotes {
           "The pharmacy is not VAT-registered: enter the amount with the VAT in it.",
           "vatAmount");
     }
+    // QA-FIN-5: no VAT rate is above 25%, so VAT above 25% of the net is a typo, not input tax.
+    BigDecimal most =
+        Amounts.money(
+            Amounts.money(net)
+                .multiply(Checks.MAX_VAT_RATE_PERCENT)
+                .divide(BigDecimal.valueOf(100), 10, Amounts.ROUNDING));
+    if (input.compareTo(most) > 0) {
+      throw Refusal.invalid(
+              "invalid_vat_amount",
+              "The VAT can be at most "
+                  + Checks.MAX_VAT_RATE_PERCENT
+                  + "% of the net amount ("
+                  + Amounts.display(base, most)
+                  + ").",
+              "vatAmount")
+          .with("max", most)
+          .with("maxRatePercent", Checks.MAX_VAT_RATE_PERCENT);
+    }
+    String supplierReference = Checks.optionalText(reference, "supplierReference", 64);
+    if (supplierReference != null) {
+      // QA-FIN-5: one supplier document is recorded once. Same-reference notes take turns, so
+      // two at once cannot both find none.
+      jdbc.queryForObject(
+          "select 1 from (select pg_advisory_xact_lock(hashtextextended(?, 0))) held",
+          Integer.class,
+          "purchasing.debit_note_reference:"
+              + ExecutionContext.requireTenant()
+              + ":"
+              + receipt.getSupplierUid()
+              + ":"
+              + supplierReference.toLowerCase(java.util.Locale.ROOT));
+      notes
+          .firstWithReference(receipt.getSupplierUid(), supplierReference)
+          .ifPresent(
+              earlier -> {
+                throw Refusal.invalid(
+                        "duplicate_debit_note",
+                        "Debit note "
+                            + supplierReference
+                            + " from this supplier is already recorded as "
+                            + earlier.getNumber()
+                            + ".",
+                        "supplierReference")
+                    .with("number", earlier.getNumber())
+                    .with("supplierReference", supplierReference);
+              });
+    }
     SupplierDebitNote note =
         notes.saveAndFlush(
             new SupplierDebitNote(
                 numbers.format("PDN-" + directory.branchCode(receipt.getBranchUid()), 6),
                 receipt,
-                Checks.optionalText(reference, "supplierReference", 64),
+                supplierReference,
                 Checks.text(reason, "reason", 500),
                 Amounts.money(net),
                 input));
