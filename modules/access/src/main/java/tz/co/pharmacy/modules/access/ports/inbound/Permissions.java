@@ -205,6 +205,13 @@ public final class Permissions {
    * pharmacy's built-in roles except the Cashier, as these presets do, and to the pharmacy's own
    * roles that could already see cost through stock, purchasing, catalogue or finance work, so
    * nobody but cashiers loses sight of cost.
+   *
+   * <p>Nor did {@link #INVENTORY_TRANSFER} for the Pharmacist (the owner's decision of 6 Dec 2026,
+   * round 6): access V27 gives it to every existing pharmacy's built-in Pharmacist whose
+   * permissions are still exactly the preset before it, so an unedited role matches the preset
+   * again. A Pharmacist the pharmacy edited keeps its own permissions; an admin who has not decided
+   * on the recommended roles sees the transfer among them, and no admin who already decided is
+   * asked again.
    */
   public static final String PRESETS_VERSION = "2026-11-23";
 
@@ -244,7 +251,8 @@ public final class Permissions {
               HEALTH_VIEW,
               ADR_REPORT,
               PARTNERS_CREATE_AT_TILL,
-              INVENTORY_COST);
+              INVENTORY_COST,
+              INVENTORY_TRANSFER);
       case "CASHIER" ->
           ordered(
               DASHBOARD_VIEW,

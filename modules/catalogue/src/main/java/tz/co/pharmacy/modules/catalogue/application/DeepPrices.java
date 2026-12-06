@@ -17,12 +17,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tz.co.pharmacy.modules.catalogue.persistence.BranchPriceRepository;
+import tz.co.pharmacy.modules.catalogue.persistence.PriceChangeRepository;
 import tz.co.pharmacy.modules.catalogue.persistence.PriceListItemRepository;
 import tz.co.pharmacy.modules.catalogue.ports.outbound.PricingSettings;
+import tz.co.pharmacy.modules.catalogue.ports.outbound.ProductStock;
 import tz.co.pharmacy.platform.approval.ApprovalActions;
 import tz.co.pharmacy.platform.approval.ApprovalReference;
 import tz.co.pharmacy.platform.approval.Approvals;
 import tz.co.pharmacy.platform.kernel.Amounts;
+import tz.co.pharmacy.platform.kernel.Clocks;
 import tz.co.pharmacy.platform.kernel.Refusal;
 import tz.co.pharmacy.platform.kernel.TenantCalendar;
 import tz.co.pharmacy.platform.kernel.Warnings;
@@ -37,9 +40,10 @@ import tz.co.pharmacy.platform.kernel.Warnings;
  * that a price already set for the medicine ends up deep. The prices that count are its fixed
  * prices in every switched-on plan in its dates (every quantity break) and its branch prices; plan
  * rules and promotions are percentages of Normal, so a new Normal moves them with it. #137: a
- * Normal price <b>cut</b> by more than the maximum discount in one save needs the same approval
- * (small cuts stay free). And a price of 0 anywhere (Normal, plan, price list, branch) always needs
- * it, at 100%.
+ * Normal price <b>cut</b> by more than the maximum discount needs the same approval (small cuts
+ * stay free); api#150: the cut is measured from the highest Normal price of the last {@link
+ * #NORMAL_WINDOW 30 days}, not from the price just before the save, so small steps add up. And a
+ * price of 0 anywhere (Normal, plan, price list, branch) always needs it, at 100%.
  *
  * <p>One approval covers one save, and names exactly what it covers (QA-PRICE-8, api#141): a single
  * price names the medicine, the price and how far below Normal it is; a save of several prices (a
@@ -70,11 +74,19 @@ class DeepPrices {
 
   private static final String TOGETHER = DeepPrices.class.getName() + ".together";
 
+  /**
+   * api#150: a Normal cut is measured from the highest Normal price of this long back (the same
+   * window #137 values cost-0 stock with).
+   */
+  static final java.time.Duration NORMAL_WINDOW = java.time.Duration.ofDays(30);
+
   private final PricingSettings settings;
   private final Approvals approvals;
   private final BranchPriceRepository branchPrices;
   private final PriceListItemRepository listItems;
   private final TenantCalendar calendar;
+  private final PriceChangeRepository priceChanges;
+  private final ProductStock stock;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -326,9 +338,16 @@ class DeepPrices {
 
   /**
    * A Normal change that needs a manager and how far: the deepest plan or branch price below the
-   * new Normal (a raise), the cut (a cut), or 100 (a price of 0).
+   * new Normal (a raise), the cut (a cut), or 100 (a price of 0). {@code high}: for a cut, the
+   * highest Normal price of the last {@link #NORMAL_WINDOW} it is measured from (api#150); null
+   * otherwise.
    */
-  record Deepened(NormalChange change, BigDecimal percent) {}
+  record Deepened(NormalChange change, BigDecimal percent, BigDecimal high) {
+
+    Deepened(NormalChange change, BigDecimal percent) {
+      this(change, percent, null);
+    }
+  }
 
   /**
    * One save's Normal changes. Unless they are being approved together ({@link #together}), those
@@ -394,25 +413,61 @@ class DeepPrices {
 
   /**
    * The Normal changes that need a manager: set to 0 (100%); cut by more than the maximum discount
-   * in this save (#137: the cut, in percent of the old price, rounded up to the cent); raised so
+   * below the highest Normal price the medicine had in the last {@link #NORMAL_WINDOW} (api#150, so
+   * cuts in small steps add up; #137: in percent of that price, rounded up to the cent); raised so
    * far that one of the medicine's fixed plan prices (a switched-on plan in its dates, any quantity
    * break) or branch prices is more than the maximum below the new Normal (QA-PRICE-3: how far the
-   * deepest one is).
+   * deepest one is). A save that raises Normal is never judged as a cut, even while it stays below
+   * the high.
    */
   List<Deepened> judged(Collection<NormalChange> changes) {
+    List<NormalChange> cuts =
+        changes.stream()
+            .filter(c -> !c.zeroed() && c.before() != null && c.after() != null)
+            .filter(c -> c.after().compareTo(c.before()) < 0)
+            .toList();
+    Map<UUID, BigDecimal> high =
+        highestNormal(cuts.stream().map(NormalChange::productUid).toList());
     List<Deepened> out = new ArrayList<>();
     for (NormalChange change : changes) {
       if (change.zeroed()) {
         out.add(new Deepened(change, ALL));
-      } else {
-        BigDecimal cut = below(change.before(), change.after());
+      } else if (cuts.contains(change)) {
+        BigDecimal from = deeper(change.before(), high.get(change.productUid()));
+        BigDecimal cut = below(from, change.after());
         if (deep(cut)) {
-          out.add(new Deepened(change, cut));
+          out.add(new Deepened(change, cut, from));
         }
       }
     }
     out.addAll(deepened(changes.stream().filter(c -> !c.zeroed()).toList()));
     return out;
+  }
+
+  /**
+   * api#150: per medicine of these, the highest Normal Sale price it had in the last {@link
+   * #NORMAL_WINDOW}, from its price history (the old price of a change in the window stood until
+   * then, so it counts too). A medicine without a change in the window is left out: its price now
+   * is its highest.
+   */
+  Map<UUID, BigDecimal> highestNormal(Collection<UUID> productUids) {
+    List<UUID> uids = productUids.stream().filter(Objects::nonNull).distinct().toList();
+    if (uids.isEmpty()) {
+      return Map.of();
+    }
+    java.time.Instant since = Clocks.now().minus(NORMAL_WINDOW);
+    Map<UUID, BigDecimal> high = new HashMap<>();
+    for (int from = 0; from < uids.size(); from += CHUNK) {
+      for (Object[] row :
+          priceChanges.highestNormalRowsOf(
+              uids.subList(from, Math.min(from + CHUNK, uids.size())), since)) {
+        BigDecimal top = deeper((BigDecimal) row[1], (BigDecimal) row[2]);
+        if (top != null) {
+          high.merge((UUID) row[0], top, BigDecimal::max);
+        }
+      }
+    }
+    return high;
   }
 
   /**
@@ -468,7 +523,7 @@ class DeepPrices {
     Deepened deepest = ordered.getFirst();
     if (!bound) {
       String reference =
-          reference(deepest.change())
+          reference(deepest)
               + (deepened.size() > 1 ? " and " + (deepened.size() - 1) + " more" : "");
       approvals.requireAtEveryBranch(
           ApprovalActions.DEEP_PRICE,
@@ -477,10 +532,7 @@ class DeepPrices {
           null);
       return;
     }
-    List<String> items =
-        ordered.stream()
-            .map(d -> reference(d.change()) + ", " + d.percent().toPlainString() + "%")
-            .toList();
+    List<String> items = ordered.stream().map(DeepPrices::item).toList();
     List<String> content =
         ordered.stream()
             .map(
@@ -494,8 +546,31 @@ class DeepPrices {
     approvals.requireAtEveryBranch(
         ApprovalActions.DEEP_PRICE,
         deepest.percent(),
-        ApprovalReference.of("", reference(deepest.change()), ordered.size(), content),
+        ApprovalReference.of("", reference(deepest), ordered.size(), content),
         items);
+  }
+
+  /**
+   * The approval's reference for a Normal change that needs one: {@link #reference(NormalChange)};
+   * for a cut, also how far below the highest Normal of the last 30 days it is (api#150), such as
+   * {@code Insulin pen (P00001): Normal Sale 43000.00, 28.34% below the 30-day high of 60000.00}.
+   */
+  static String reference(Deepened deepened) {
+    if (deepened.high() == null) {
+      return reference(deepened.change());
+    }
+    return reference(deepened.change())
+        + ", "
+        + deepened.percent().toPlainString()
+        + "% below the 30-day high of "
+        + Amounts.money(deepened.high()).toPlainString();
+  }
+
+  /** One change as a save of several lists it ({@code items}): its reference and its percent. */
+  static String item(Deepened deepened) {
+    return deepened.high() == null
+        ? reference(deepened.change()) + ", " + deepened.percent().toPlainString() + "%"
+        : reference(deepened);
   }
 
   /**
@@ -517,10 +592,43 @@ class DeepPrices {
   // ------------------------------------------------------------------ below cost
 
   /**
-   * The owner's decision of 6 Dec 2026: a price below the medicine's cost is allowed, and the save
-   * answers with a {@code below_cost} warning. {@code plan} null for Normal Sale; {@code where}
-   * names a branch price ("at Kariakoo"), else null. Nothing when the price is not below a cost
-   * above 0.
+   * The cost a price of this medicine is compared with for the below-cost warning (the owner's
+   * decision of 6 Dec 2026, round 6): the unit cost of its latest received batch (goods receipt,
+   * any branch, above 0), else {@code catalogueCost}.
+   */
+  BigDecimal cost(UUID productUid, BigDecimal catalogueCost) {
+    if (productUid == null) {
+      return catalogueCost;
+    }
+    BigDecimal received = stock.latestReceivedCosts(List.of(productUid)).get(productUid);
+    return received != null ? received : catalogueCost;
+  }
+
+  /**
+   * {@link #cost} for several medicines at once: per medicine of {@code catalogueCosts} (uid to its
+   * catalogue cost price), the cost its prices are compared with.
+   */
+  Map<UUID, BigDecimal> costs(Map<UUID, BigDecimal> catalogueCosts) {
+    if (catalogueCosts.isEmpty()) {
+      return Map.of();
+    }
+    Map<UUID, BigDecimal> received = stock.latestReceivedCosts(catalogueCosts.keySet());
+    Map<UUID, BigDecimal> out = new HashMap<>();
+    catalogueCosts.forEach(
+        (uid, catalogue) -> {
+          BigDecimal cost = received.getOrDefault(uid, catalogue);
+          if (cost != null) {
+            out.put(uid, cost);
+          }
+        });
+    return out;
+  }
+
+  /**
+   * The owner's decision of 6 Dec 2026: a price below the medicine's cost ({@link #cost}: its
+   * latest received batch's, else the catalogue's) is allowed, and the save answers with a {@code
+   * below_cost} warning. {@code plan} null for Normal Sale; {@code where} names a branch price ("at
+   * Kariakoo"), else null. Nothing when the price is not below a cost above 0.
    */
   static void warnBelowCost(
       UUID productUid,

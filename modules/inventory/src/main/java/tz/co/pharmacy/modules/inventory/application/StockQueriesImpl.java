@@ -341,6 +341,25 @@ class StockQueriesImpl implements StockQueries {
     return levels.quantityEverywhere(productUid) + transfers.quantityInTransit(productUid);
   }
 
+  /** Products asked about per query, well below the database's limit of parameters. */
+  private static final int CHUNK = 1000;
+
+  @Override
+  public Map<UUID, BigDecimal> latestReceiptCosts(Collection<UUID> productUids) {
+    if (productUids == null || productUids.isEmpty()) {
+      return Map.of();
+    }
+    List<UUID> uids = productUids.stream().filter(java.util.Objects::nonNull).distinct().toList();
+    Map<UUID, BigDecimal> costs = new HashMap<>();
+    for (int from = 0; from < uids.size(); from += CHUNK) {
+      for (Object[] row :
+          movements.latestReceiptCosts(uids.subList(from, Math.min(from + CHUNK, uids.size())))) {
+        costs.put((UUID) row[0], (BigDecimal) row[1]);
+      }
+    }
+    return costs;
+  }
+
   @Override
   @Transactional(readOnly = true)
   public java.math.BigDecimal restockedValue(String reference) {

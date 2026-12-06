@@ -328,7 +328,7 @@ class PricingServiceImpl implements PricingService {
           null,
           at,
           price,
-          product.getCostPrice(),
+          deep.cost(productUid, product.getCostPrice()),
           "price");
     }
     existing.ifPresentOrElse(
@@ -760,8 +760,11 @@ class PricingServiceImpl implements PricingService {
                   .toList()),
           true);
     }
+    // Null values allowed: a medicine without a catalogue cost may still have a received one.
+    Map<UUID, BigDecimal> catalogueCosts = new HashMap<>();
+    byUid.forEach((uid, p) -> catalogueCosts.put(uid, p.getCostPrice()));
+    Map<UUID, BigDecimal> costs = deep.costs(catalogueCosts);
     for (BulkLine l : lines) {
-      Product p = byUid.get(l.productUid());
       DeepPrices.warnBelowCost(
           l.productUid(),
           l.name(),
@@ -769,7 +772,7 @@ class PricingServiceImpl implements PricingService {
           list == null ? null : list.getName(),
           null,
           l.newPrice(),
-          p == null ? null : p.getCostPrice(),
+          costs.get(l.productUid()),
           null);
     }
     Map<UUID, BigDecimal> newPrices = new HashMap<>();
@@ -912,7 +915,7 @@ class PricingServiceImpl implements PricingService {
             null,
             null,
             price,
-            product.getCostPrice(),
+            deep.cost(productUid, product.getCostPrice()),
             "price");
       }
       product.reprice(Amounts.money(price));
@@ -962,7 +965,7 @@ class PricingServiceImpl implements PricingService {
             list.getName(),
             null,
             price,
-            product.getCostPrice(),
+            deep.cost(productUid, product.getCostPrice()),
             "price");
       }
       List<PriceListItem> replacement = new ArrayList<>();
@@ -1316,6 +1319,10 @@ class PricingServiceImpl implements PricingService {
                 changed.stream().map(n -> items.get(n).getProductUid()).distinct().toList())
             .stream()
             .collect(Collectors.toMap(Product::getUid, Function.identity()));
+    // Null values allowed: a medicine without a catalogue cost may still have a received one.
+    Map<UUID, BigDecimal> catalogueCosts = new HashMap<>();
+    byUid.forEach((uid, p) -> catalogueCosts.put(uid, p.getCostPrice()));
+    Map<UUID, BigDecimal> costs = deep.costs(catalogueCosts);
     for (int n : changed) {
       PriceListItem i = items.get(n);
       Product product = byUid.get(i.getProductUid());
@@ -1327,7 +1334,7 @@ class PricingServiceImpl implements PricingService {
             plan,
             null,
             i.getPrice(),
-            product.getCostPrice(),
+            costs.get(product.getUid()),
             "items[" + n + "].price");
       }
     }

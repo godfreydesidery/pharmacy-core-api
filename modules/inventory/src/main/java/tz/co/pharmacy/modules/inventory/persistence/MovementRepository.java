@@ -47,4 +47,18 @@ public interface MovementRepository
           + " and m.unitCost > 0 order by m.id desc")
   List<java.math.BigDecimal> receiptCosts(
       java.util.UUID productUid, org.springframework.data.domain.Pageable page);
+
+  /**
+   * Per product of these: the unit cost its latest goods receipt (above zero) left its batch at, at
+   * any branch, as rows of product uid and cost (the below-cost warning of the owner's decision of
+   * 6 Dec 2026, round 6). A product without one is left out.
+   */
+  @Query(
+      "select m.productUid, m.unitCost from Movement m where m.id in (select max(r.id) from"
+          + " Movement r where r.productUid in :products"
+          + " and r.type = tz.co.pharmacy.modules.inventory.ports.inbound.MovementType.RECEIPT"
+          + " and r.unitCost > 0 group by r.productUid)")
+  List<Object[]> latestReceiptCosts(
+      @org.springframework.data.repository.query.Param("products")
+          java.util.Collection<java.util.UUID> productUids);
 }

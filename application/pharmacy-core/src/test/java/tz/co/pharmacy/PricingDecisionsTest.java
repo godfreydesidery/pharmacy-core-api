@@ -571,12 +571,16 @@ class PricingDecisionsTest extends IntegrationTest {
     assertThat(cut.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
     assertThat(money(cut, "$.amount")).isEqualTo(15.0);
     assertThat(cut.string("$.reference"))
-        .isEqualTo("Insulin pen (" + insulinSku + "): Normal Sale 51000.00");
+        .isEqualTo(
+            "Insulin pen ("
+                + insulinSku
+                + "): Normal Sale 51000.00, 15.00% below the 30-day high of 60000.00");
     tenantWide.put("/api/v1/products/" + insulin, productBody(insulin, 57_000)).expect(200);
     Response cell =
         tenantWide.put("/api/v1/pricing-plans/normal/prices/" + insulin, "{\"price\":50000}");
     assertThat(cell.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
-    assertThat(money(cell, "$.amount")).isEqualTo(12.29);
+    // api#150: measured from the 60000 of the last 30 days, not the 57000 just before.
+    assertThat(money(cell, "$.amount")).isEqualTo(16.67);
 
     String singles =
         admin.post("/api/v1/categories", "{\"name\":\"Singles\"}").expect(201).string("$.data.uid");
@@ -586,9 +590,15 @@ class PricingDecisionsTest extends IntegrationTest {
     assertThat(refused.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
     assertThat(money(refused, "$.amount")).isEqualTo(20.0);
     assertThat(refused.string("$.reference"))
-        .startsWith("Paracetamol single (" + sku(tablet) + "): Normal Sale 80.00 #");
+        .startsWith(
+            "Paracetamol single ("
+                + sku(tablet)
+                + "): Normal Sale 80.00, 20.00% below the 30-day high of 100.00 #");
     assertThat(refused.json().<List<String>>read("$.items"))
-        .containsExactly("Paracetamol single (" + sku(tablet) + "): Normal Sale 80.00, 20.00%");
+        .containsExactly(
+            "Paracetamol single ("
+                + sku(tablet)
+                + "): Normal Sale 80.00, 20.00% below the 30-day high of 100.00");
     tenantWide
         .post(
             "/api/v1/pricing-plans/normal/bulk",
@@ -606,7 +616,136 @@ class PricingDecisionsTest extends IntegrationTest {
                 .getBytes(StandardCharsets.UTF_8));
     assertThat(imported.expect(200).read("$.data.saved", Boolean.class)).isFalse();
     assertThat(imported.string("$.data.approvals[0].action")).isEqualTo("DEEP_PRICE");
-    assertThat(money(imported, "$.data.approvals[0].amount")).isEqualTo(29.83);
+    assertThat(money(imported, "$.data.approvals[0].amount")).isEqualTo(33.34);
+  }
+
+  // ------------------------------------------------------------------ api#150
+
+  @Test
+  @DisplayName(
+      "api#150: a Normal cut is judged against the highest Normal of the last 30 days, so small"
+          + " steps add up: the save that crosses the maximum asks for DEEP_PRICE; a raise below"
+          + " the high does not")
+  void normalCutsInStepsAddUp() {
+    String pen = product("Steps pen", 1_000, 600);
+    String penSku = sku(pen);
+    String normal = "/api/v1/pricing-plans/normal/prices/" + pen;
+    tenantWide.put(normal, "{\"price\":920}").expect(200);
+    // 850 is 7.6% below 920 but 15% below the 1000 of the last 30 days.
+    Response crossing = tenantWide.put(normal, "{\"price\":850}");
+    assertThat(crossing.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
+    assertThat(money(crossing, "$.amount")).isEqualTo(15.0);
+    assertThat(crossing.string("$.reference"))
+        .isEqualTo(
+            "Steps pen ("
+                + penSku
+                + "): Normal Sale 850.00, 15.00% below the 30-day high of 1000.00");
+    tenantWide
+        .put(normal, "{\"price\":850}", "X-Approval", approveFor(tenantWide, crossing))
+        .expect(200);
+    assertThat(normalOf(pen)).isEqualTo(850.0);
+    // The next small step is still past the maximum below the high: it asks again (product form).
+    Response next = tenantWide.put("/api/v1/products/" + pen, productBody(pen, 840));
+    assertThat(next.expect(403).string("$.action")).isEqualTo("DEEP_PRICE");
+    assertThat(money(next, "$.amount")).isEqualTo(16.0);
+    // A raise is not a cut, even while it stays below the high.
+    tenantWide.put(normal, "{\"price\":900}").expect(200);
+    // Within the maximum of the high: free.
+    tenantWide.put(normal, "{\"price\":950}").expect(200);
+    tenantWide.put(normal, "{\"price\":910}").expect(200);
+    // The import judges against the high too: 880 is 3.3% below 910 but 12% below 1000.
+    Response imported =
+        tenantWide.upload(
+            "/api/v1/products/import",
+            "products.csv",
+            ("Code,Name,Cost,Price\n" + penSku + ",Steps pen,600,880\n")
+                .getBytes(StandardCharsets.UTF_8));
+    assertThat(imported.expect(200).read("$.data.saved", Boolean.class)).isFalse();
+    assertThat(imported.string("$.data.approvals[0].action")).isEqualTo("DEEP_PRICE");
+    assertThat(money(imported, "$.data.approvals[0].amount")).isEqualTo(12.0);
+    assertThat(imported.string("$.data.approvals[0].reference"))
+        .startsWith(
+            "Steps pen ("
+                + penSku
+                + "): Normal Sale 880.00, 12.00% below the 30-day high of 1000.00");
+  }
+
+  // ------------------------------------------------------------------ below cost: received cost
+
+  @Test
+  @DisplayName(
+      "round 6: the below-cost warning compares a price with the unit cost of the latest goods"
+          + " receipt, not the catalogue cost; without a receipt, the catalogue cost")
+  void belowCostUsesTheLatestReceivedBatch() {
+    String drops = product("Received drops", 1_000, 500);
+    String supplier =
+        admin
+            .post("/api/v1/suppliers", "{\"name\":\"Lake Zone Drugs\",\"paymentTerms\":\"NET_30\"}")
+            .expect(201)
+            .string("$.data.uid");
+    receive(supplier, drops, "RD-1", 960, "INV-RD-1");
+    // The catalogue cost stays at 500, whatever the receipt did to it.
+    tenantWide.put("/api/v1/products/" + drops, productBody(drops, 1_000, 500)).expect(200);
+    Response cell =
+        tenantWide
+            .put("/api/v1/pricing-plans/normal/prices/" + drops, "{\"price\":950}")
+            .expect(200);
+    assertThat(cell.string("$.warnings[0].reason")).isEqualTo("below_cost");
+    assertThat(cell.read("$.warnings[0].cost", Double.class)).isEqualTo(960.0);
+    assertThat(cell.string("$.warnings[0].message")).endsWith("950.00 against a cost of 960.00.");
+    // A later receipt is the one that counts: at 1000, the 980 below is under it (not under the
+    // first receipt's 960, nor the catalogue's 500).
+    receive(supplier, drops, "RD-2", 1_000, "INV-RD-2");
+    tenantWide.put("/api/v1/products/" + drops, productBody(drops, 950, 500)).expect(200);
+    Response raised =
+        tenantWide
+            .put("/api/v1/pricing-plans/normal/prices/" + drops, "{\"price\":980}")
+            .expect(200);
+    assertThat(raised.read("$.warnings[0].cost", Double.class)).isEqualTo(1_000.0);
+    Response branch =
+        manager
+            .put(
+                "/api/v1/branch-prices",
+                "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":960}"
+                    .formatted(drops, kariakoo))
+            .expect(200);
+    assertThat(branch.read("$.warnings[0].cost", Double.class)).isEqualTo(1_000.0);
+    assertThat(branch.string("$.warnings[0].message")).contains("Normal Sale at Kariakoo");
+    String plan =
+        manager
+            .post("/api/v1/price-lists", "{\"name\":\"Received\",\"customerType\":\"WHOLESALE\"}")
+            .expect(201)
+            .string("$.data.uid");
+    Response planCell =
+        manager
+            .put("/api/v1/pricing-plans/" + plan + "/prices/" + drops, "{\"price\":940}")
+            .expect(200);
+    assertThat(planCell.read("$.warnings[0].cost", Double.class)).isEqualTo(1_000.0);
+    assertThat(planCell.string("$.warnings[0].plan")).isEqualTo("Received");
+    // Opening stock is not a goods receipt: a medicine with only opening stock keeps the
+    // catalogue cost (the insulin pen: opening stock at 30000).
+    tenantWide.put("/api/v1/products/" + insulin, productBody(insulin, 60_000, 58_000)).expect(200);
+    Response pen =
+        tenantWide
+            .put("/api/v1/pricing-plans/normal/prices/" + insulin, "{\"price\":57000}")
+            .expect(200);
+    assertThat(pen.read("$.warnings[0].cost", Double.class)).isEqualTo(58_000.0);
+  }
+
+  /** A goods receipt of 10 units of {@code product} at {@code unitCost}, at Kariakoo. */
+  private void receive(
+      String supplier, String product, String batch, int unitCost, String invoice) {
+    admin
+        .in(tenantUid, kariakoo)
+        .post(
+            "/api/v1/goods-receipts",
+            """
+            {"supplierUid":"%s","supplierInvoiceNumber":"%s","lines":[
+              {"productUid":"%s","batchNumber":"%s","expiryDate":"%s","quantity":10,"unitCost":%d}]}
+            """
+                .formatted(
+                    supplier, invoice, product, batch, LocalDate.now().plusYears(2), unitCost))
+        .expect(201);
   }
 
   @Test
@@ -812,6 +951,13 @@ class PricingDecisionsTest extends IntegrationTest {
 
   /** The product form's body with its Normal price at {@code price}, as read now. */
   private String productBody(String product, Number price) {
+    return productBody(product, price, null);
+  }
+
+  /**
+   * As {@link #productBody(String, Number)}, its catalogue cost at {@code cost} (null: as read).
+   */
+  private String productBody(String product, Number price, Number cost) {
     Response current = admin.get("/api/v1/products/" + product).expect(200);
     return """
         {"name":"%s","genericName":"%s","sku":"%s","dosageForm":"%s","schedule":"OTC",
@@ -823,7 +969,7 @@ class PricingDecisionsTest extends IntegrationTest {
             current.string("$.data.sku"),
             current.string("$.data.dosageForm"),
             price,
-            current.read("$.data.costPrice", Double.class),
+            cost != null ? cost : current.read("$.data.costPrice", Double.class),
             current.read("$.data.version", Integer.class));
   }
 

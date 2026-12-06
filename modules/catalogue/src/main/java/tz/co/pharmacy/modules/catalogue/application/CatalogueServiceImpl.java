@@ -305,7 +305,7 @@ class CatalogueServiceImpl implements CatalogueService {
         null,
         null,
         product.getSellingPrice(),
-        product.getCostPrice(),
+        deep.cost(product.getUid(), product.getCostPrice()),
         "sellingPrice");
     priceHistory.record(
         product.getUid(),
@@ -376,7 +376,8 @@ class CatalogueServiceImpl implements CatalogueService {
     product.change(details);
     // QA-PRICE-3: a Normal price raised so far that a plan or branch price of the medicine ends up
     // more than the maximum discount below it needs a manager (DEEP_PRICE); #137: so does a cut of
-    // more than the maximum discount in one save, and a price of 0.
+    // more than the maximum discount (api#150: below the highest Normal of the last 30 days), and a
+    // price of 0.
     deep.changed(
         List.of(
             new DeepPrices.NormalChange(
@@ -393,7 +394,7 @@ class CatalogueServiceImpl implements CatalogueService {
           null,
           null,
           product.getSellingPrice(),
-          product.getCostPrice(),
+          deep.cost(product.getUid(), product.getCostPrice()),
           "sellingPrice");
     }
     priceHistory.record(
