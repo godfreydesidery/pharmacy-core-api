@@ -46,6 +46,13 @@ interface Importer<P> {
       return List.of();
     }
 
+    /**
+     * At the start of every transaction that saves rows (the import, and each try of a check),
+     * before the first {@link #save}, with the changes of every row: to hold what the rows will
+     * change in one stable order (QA-PRICE-5, the products whose prices a product import changes).
+     */
+    default void begin(List<P> plans) {}
+
     /** Writes the change; a {@code Refusal} names what the rules refuse. */
     void save(P plan);
 

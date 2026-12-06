@@ -36,8 +36,14 @@ import tz.co.pharmacy.platform.kernel.TaxCategory;
  * <p>A file that raises Normal prices so far that a medicine's plan or branch price ends up more
  * than the pharmacy's maximum discount below its new price needs a manager's approval once for the
  * whole file (DEEP_PROMOTION, QA-PRICE-3; amount the deepest percent, reference the deepest
- * medicine's "name (code): Normal Sale price", then "and N more"): without {@code X-Approval} the
- * report lists {@code approval_required} and nothing is saved.
+ * medicine's "name (code): Normal Sale price", then "and N more", then a digest of every such
+ * change): without {@code X-Approval} the report lists {@code approval_required} and nothing is
+ * saved.
+ *
+ * <p>A file that changes medicines' dispensing class needs SCHEDULE_CHANGE for exactly those
+ * changes (QA-IMP-2): one approval for the changes to or from CONTROLLED (reference "N controlled:
+ * name (code): CONTROLLED → OTC and N more #digest") and one for the others, amount 0; each lists
+ * its changes ({@code items}).
  */
 @Component
 class ProductImport implements Importer<ProductImport.Plan> {
@@ -259,16 +265,26 @@ class ProductImport implements Importer<ProductImport.Plan> {
       }
 
       @Override
+      public void begin(List<Plan> plans) {
+        // QA-PRICE-5: every product the file changes is held at once, in one order, before the
+        // first row: a plan or branch price set meanwhile waits for the import, or the import for
+        // it, and the Normal raises are checked against what it saved. One by one in the file's
+        // order could deadlock with another import or a bulk update.
+        catalogue.holdPrices(
+            plans.stream().filter(p -> p.existing() != null).map(p -> p.existing().uid()).toList());
+      }
+
+      @Override
       public void save(Plan plan) {
-        // QA-PRICE-3: Normal prices raised above the medicines' plan or branch prices are approved
-        // once for the file, in finish.
-        catalogue.approveNormalPricesTogether();
+        // QA-PRICE-3, QA-IMP-2: Normal prices raised above the medicines' plan or branch prices
+        // and changes of class are approved for the whole file, in finish.
+        catalogue.approveChangesTogether();
         ProductImport.this.save(plan);
       }
 
       @Override
       public void finish() {
-        catalogue.requireNormalPriceApproval();
+        catalogue.requireChangesApproval();
       }
     };
   }

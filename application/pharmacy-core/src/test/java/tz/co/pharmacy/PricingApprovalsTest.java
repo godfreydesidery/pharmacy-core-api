@@ -6,6 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +26,9 @@ import tz.co.pharmacy.support.Staff;
  * needs a branch the caller may work in, as a branch price does (QA-PRICE-2, api#123). Round 3: a
  * Normal price raised (product form, pricing grid, bulk update, product import) so far that a plan
  * or branch price already set ends up that deep needs the same approval (QA-PRICE-3, api#127).
+ * Round 4: a Normal raise and a deep branch price sent at the same moment cannot both pass without
+ * approval (QA-PRICE-5, api#135); rounding never turns a positive price into 0 (QA-PRICE-6,
+ * api#136).
  */
 class PricingApprovalsTest extends IntegrationTest {
 
@@ -260,8 +268,11 @@ class PricingApprovalsTest extends IntegrationTest {
                 .<List<Object>>read("$.data.items"))
         .hasSize(1);
 
-    // The plan's name is the reference; 99.84% below Normal is covered by an approval of 100.
-    String token = approveFor(manager, "DEEP_PROMOTION", 100, "Clinics");
+    // The reference names the plan and the file's deep price (QA-IMP-2); 99.84% below Normal is
+    // covered by an approval of 100.
+    String reference = check.string("$.data.approvals[0].reference");
+    assertThat(reference).startsWith("Clinics: Insulin pen (" + sku + "): 100.00, 99.84% #");
+    String token = approveFor(manager, "DEEP_PROMOTION", 100, reference);
     Response saved = manager.upload(base, "prices.csv", deep, "X-Approval", token).expect(200);
     assertThat(saved.read("$.data.saved", Boolean.class)).isTrue();
 
@@ -293,8 +304,11 @@ class PricingApprovalsTest extends IntegrationTest {
     byte[] deep = ("Code,Min quantity,Price\n" + sku + ",1,100\n").getBytes(StandardCharsets.UTF_8);
 
     // The check and the import say which approval: DEEP_PROMOTION, 99.84% below Normal (60,000 to
-    // 100, rounded up), the plan's name, the branch the import is sent in; nobody else can approve
-    // for the owner here, but a manager is not the owner, so no self-approval.
+    // 100, rounded up), the plan's name with the file's deep price and a digest of the file's deep
+    // prices (QA-IMP-2), the branch the import is sent in; nobody else can approve for the owner
+    // here, but a manager is not the owner, so no self-approval.
+    String named = "Clinics: Insulin pen (" + sku + "): 100.00, 99.84% #";
+    String reference = null;
     for (Response report :
         List.of(
             manager.upload(base + "/check", "prices.csv", deep).expect(200),
@@ -306,22 +320,28 @@ class PricingApprovalsTest extends IntegrationTest {
       assertThat(report.json().<List<Object>>read("$.data.approvals")).hasSize(1);
       assertThat(report.string("$.data.approvals[0].action")).isEqualTo("DEEP_PROMOTION");
       assertThat(money(report, "$.data.approvals[0].amount")).isEqualTo(99.84);
-      assertThat(report.string("$.data.approvals[0].reference")).isEqualTo("Clinics");
+      assertThat(report.string("$.data.approvals[0].reference")).startsWith(named);
+      assertThat(report.json().<List<String>>read("$.data.approvals[0].items"))
+          .containsExactly("Insulin pen (" + sku + "): 100.00, 99.84%");
+      reference = reference == null ? report.string("$.data.approvals[0].reference") : reference;
+      assertThat(report.string("$.data.approvals[0].reference")).isEqualTo(reference);
       assertThat(report.string("$.data.approvals[0].branchUid")).isEqualTo(kariakoo);
       assertThat(report.read("$.data.approvals[0].selfApproval", Boolean.class)).isFalse();
     }
 
     // Approvals that do not match the import are refused, and nothing is saved.
     String otherReference = approveFor(manager, "DEEP_PROMOTION", 100, "Wholesale");
-    String smaller = approveFor(manager, "DEEP_PROMOTION", 50, "Clinics");
-    String otherBranch = approveFor(manager.in(tenantUid, null), "DEEP_PROMOTION", 100, "Clinics");
-    for (String wrong : List.of(otherReference, smaller, otherBranch)) {
+    // The plan's name alone, as a single save of the plan is named, does not cover a file.
+    String planOnly = approveFor(manager, "DEEP_PROMOTION", 100, "Clinics");
+    String smaller = approveFor(manager, "DEEP_PROMOTION", 50, reference);
+    String otherBranch = approveFor(manager.in(tenantUid, null), "DEEP_PROMOTION", 100, reference);
+    for (String wrong : List.of(otherReference, planOnly, smaller, otherBranch)) {
       Response refused = manager.upload(base, "prices.csv", deep, "X-Approval", wrong).expect(200);
       assertThat(refused.read("$.data.saved", Boolean.class)).isFalse();
       assertThat(refused.json().<List<String>>read("$.data.problems[*].reason"))
           .containsExactly("approval_invalid");
       // It still names the approval to ask for.
-      assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo("Clinics");
+      assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo(reference);
     }
     assertThat(
             admin
@@ -650,8 +670,23 @@ class PricingApprovalsTest extends IntegrationTest {
     assertThat(refused.string("$.data.problems[0].reason")).isEqualTo("approval_required");
     assertThat(refused.string("$.data.problems[0].approval.action")).isEqualTo("DEEP_PROMOTION");
     assertThat(money(refused, "$.data.problems[0].approval.amount")).isEqualTo(100.0);
-    assertThat(refused.string("$.data.problems[0].approval.reference")).isEqualTo(reference);
-    assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo(reference);
+    // The deepest medicine's reference, bound to the file's changes by a digest (QA-IMP-2).
+    String bound = refused.string("$.data.problems[0].approval.reference");
+    assertThat(bound).startsWith(reference + " #");
+    assertThat(refused.string("$.data.approvals[0].reference")).isEqualTo(bound);
+    assertThat(refused.json().<List<String>>read("$.data.approvals[0].items"))
+        .containsExactly(reference + ", 100.00%");
+    assertThat(refused.read("$.data.approvals[0].itemCount", Integer.class)).isEqualTo(1);
+    // The reference a single save of the medicine names does not cover the file.
+    Response unbound =
+        tenantWide.upload(
+            "/api/v1/products/import",
+            "products.csv",
+            file,
+            "X-Approval",
+            approveFor(tenantWide, "DEEP_PROMOTION", 100, reference));
+    assertThat(unbound.expect(200).read("$.data.saved", Boolean.class)).isFalse();
+    assertThat(unbound.string("$.data.problems[0].reason")).isEqualTo("approval_invalid");
     assertThat(
             admin
                 .get("/api/v1/products/" + insulin)
@@ -659,7 +694,7 @@ class PricingApprovalsTest extends IntegrationTest {
                 .read("$.data.sellingPrice", Double.class))
         .isEqualTo(1.0);
 
-    String token = approveFor(tenantWide, "DEEP_PROMOTION", 100, reference);
+    String token = approveFor(tenantWide, "DEEP_PROMOTION", 100, bound);
     Response saved =
         tenantWide.upload("/api/v1/products/import", "products.csv", file, "X-Approval", token);
     assertThat(saved.expect(200).read("$.data.saved", Boolean.class)).isTrue();
@@ -671,7 +706,224 @@ class PricingApprovalsTest extends IntegrationTest {
         .isEqualTo(60_000.0);
   }
 
+  // ------------------------------------------------------------------ QA-PRICE-5 race
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-5: a Normal raise to 60,000 and a branch price of 2 sent together, many times and"
+          + " in both orders: never both saved without approval; the till never sells at 2 under"
+          + " a Normal of 60,000")
+  void raiseAndDeepBranchPriceTogether() throws Exception {
+    Api tenantWide = manager.in(tenantUid, null);
+    String branchPrice = "{\"productUid\":\"%s\",\"branchUid\":\"%s\",\"price\":%s}";
+    int rounds = 24;
+    int raisesSaved = 0;
+    int branchPricesSaved = 0;
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      for (int round = 0; round < rounds; round++) {
+        // Normal 1 (lowering needs no approval) and no branch price: each save alone passes.
+        editNormal(tenantWide, 1, null).expect(200);
+        manager
+            .put("/api/v1/branch-prices", branchPrice.formatted(insulin, kariakoo, "null"))
+            .expect(200);
+        String raise = normalBody(60_000);
+        // 0 to 6 ms apart; the raise leaves first in even rounds, the branch price in odd ones.
+        long gap = (round / 2) % 4 * 2L;
+        boolean raiseFirst = round % 2 == 0;
+        CyclicBarrier start = new CyclicBarrier(2);
+        Future<Response> raised =
+            pool.submit(
+                () -> {
+                  start.await(10, TimeUnit.SECONDS);
+                  if (!raiseFirst) {
+                    Thread.sleep(gap);
+                  }
+                  return tenantWide.put("/api/v1/products/" + insulin, raise);
+                });
+        Future<Response> branched =
+            pool.submit(
+                () -> {
+                  start.await(10, TimeUnit.SECONDS);
+                  if (raiseFirst) {
+                    Thread.sleep(gap);
+                  }
+                  return manager.put(
+                      "/api/v1/branch-prices", branchPrice.formatted(insulin, kariakoo, 2));
+                });
+        Response r = raised.get(60, TimeUnit.SECONDS);
+        Response b = branched.get(60, TimeUnit.SECONDS);
+        String outcome = "round " + round + ": raise " + r.status() + ", branch " + b.status();
+        assertThat(r.status()).as(outcome + " " + r.body()).isIn(200, 403);
+        assertThat(b.status()).as(outcome + " " + b.body()).isIn(200, 403);
+        assertThat(r.status() == 200 && b.status() == 200).as(outcome).isFalse();
+        for (Response refused : List.of(r, b)) {
+          if (refused.status() == 403) {
+            assertThat(refused.string("$.reason")).as(outcome).isEqualTo("approval_required");
+            assertThat(refused.string("$.action")).as(outcome).isEqualTo("DEEP_PROMOTION");
+          }
+        }
+        raisesSaved += r.status() == 200 ? 1 : 0;
+        branchPricesSaved += b.status() == 200 ? 1 : 0;
+        // What the till charges agrees: the branch price of 2 only while Normal is still 1.
+        Response quoted = quote(cashier);
+        if ("BRANCH".equals(quoted.string("$.data[0].source"))) {
+          assertThat(normalOf(insulin)).as(outcome).isEqualTo(1.0);
+        }
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+    // Exactly one of each pair was saved.
+    assertThat(raisesSaved + branchPricesSaved).isEqualTo(rounds);
+  }
+
+  // ------------------------------------------------------------------ QA-PRICE-6 rounding
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-6: bulk +10% with the default rounding (nearest 50) makes a 20 tablet 22, not 0;"
+          + " the preview says so and gives the same lines; a rise never ends lower, a cut never"
+          + " higher; a price of 0 stays 0; the till sells at 22")
+  void bulkNeverRoundsToZero() {
+    String singles =
+        admin.post("/api/v1/categories", "{\"name\":\"Singles\"}").expect(201).string("$.data.uid");
+    String tablet = productIn(singles, "Paracetamol single", 20, 10);
+    String syrup = productIn(singles, "Cough syrup", 120, 60);
+    String sample = productIn(singles, "Free sample", 0, 0);
+
+    // The issue's request: +10%, no roundTo (50, NEAREST).
+    String rise = "{\"percent\":10,\"categoryUid\":\"%s\"}".formatted(singles);
+    Response preview = manager.post("/api/v1/pricing-plans/normal/bulk/preview", rise).expect(200);
+    assertThat(lineValue(preview, "Paracetamol single", "newPrice")).isEqualTo(22.0);
+    assertThat(lineField(preview, "Paracetamol single", "note")).isEqualTo("NOT_ROUNDED_ZERO");
+    // An ordinary price still rounds to the step: 132 -> 150.
+    assertThat(lineValue(preview, "Cough syrup", "newPrice")).isEqualTo(150.0);
+    assertThat(lineField(preview, "Cough syrup", "note")).isNull();
+    // 0 stays 0: no line for it.
+    assertThat(preview.json().<List<String>>read("$.data.lines[*].name"))
+        .doesNotContain("Free sample");
+
+    Response applied = manager.post("/api/v1/pricing-plans/normal/bulk", rise).expect(200);
+    assertThat(applied.json().<Object>read("$.data.lines").toString())
+        .isEqualTo(preview.json().<Object>read("$.data.lines").toString());
+    assertThat(normalOf(tablet)).isEqualTo(22.0);
+    assertThat(normalOf(syrup)).isEqualTo(150.0);
+    assertThat(normalOf(sample)).isEqualTo(0.0);
+    Response quoted =
+        cashier
+            .post(
+                "/api/v1/pos/prices",
+                "{\"lines\":[{\"productUid\":\"%s\",\"quantity\":10}]}".formatted(tablet))
+            .expect(200);
+    assertThat(quoted.read("$.data[0].unitPrice", Double.class)).isEqualTo(22.0);
+
+    // A small cut rounded down: 22 - 10% = 19.80, not 0.
+    Response cut =
+        manager
+            .post(
+                "/api/v1/pricing-plans/normal/bulk/preview",
+                "{\"percent\":-10,\"roundTo\":50,\"rounding\":\"DOWN\",\"categoryUid\":\"%s\"}"
+                    .formatted(singles))
+            .expect(200);
+    assertThat(lineValue(cut, "Paracetamol single", "newPrice")).isEqualTo(19.8);
+    // A small rise to the nearest 50 never lowers a price: 160 + 1% = 161.60, not 150; 22 + 1% =
+    // 22.22, not 0; 150 + 1% rounds back to 150, which is no change (no line).
+    productIn(singles, "Antacid", 160, 80);
+    Response small =
+        manager
+            .post(
+                "/api/v1/pricing-plans/normal/bulk/preview",
+                "{\"percent\":1,\"categoryUid\":\"%s\"}".formatted(singles))
+            .expect(200);
+    assertThat(lineValue(small, "Paracetamol single", "newPrice")).isEqualTo(22.22);
+    assertThat(lineValue(small, "Antacid", "newPrice")).isEqualTo(161.6);
+    assertThat(lineField(small, "Antacid", "note")).isEqualTo("NOT_ROUNDED_REVERSED");
+    assertThat(small.json().<List<String>>read("$.data.lines[*].name"))
+        .doesNotContain("Cough syrup");
+  }
+
+  @Test
+  @DisplayName(
+      "QA-PRICE-6: a plan's bulk update at Normal - 90% (20 -> 2, nearest 50) and a plan rule of"
+          + " -99.99% never give 0: 2.00 and 0.01")
+  void planRoundingNeverZero() {
+    String singles =
+        admin.post("/api/v1/categories", "{\"name\":\"Singles\"}").expect(201).string("$.data.uid");
+    String tablet = productIn(singles, "Paracetamol single", 20, 10);
+    String body =
+        "{\"name\":\"Staff\",\"customerType\":\"WHOLESALE\",\"adjustmentPercent\":-99.99}";
+    Response refused = manager.post("/api/v1/price-lists", body);
+    assertThat(refused.expect(403).string("$.action")).isEqualTo("DEEP_PROMOTION");
+    String plan =
+        manager
+            .post("/api/v1/price-lists", body, "X-Approval", approveFor(manager, refused))
+            .expect(201)
+            .string("$.data.uid");
+    // The rule: 20 - 99.99% = 0.002, which is at least 0.01.
+    Response rule = admin.get("/api/v1/products/" + tablet + "/plan-prices").expect(200);
+    assertThat(planField(rule, plan, "basis")).isEqualTo("RULE");
+    assertThat(number(planField(rule, plan, "price"))).isEqualTo(0.01);
+
+    String cut = "{\"percent\":-90,\"categoryUid\":\"%s\"}".formatted(singles);
+    Response preview =
+        manager.post("/api/v1/pricing-plans/" + plan + "/bulk/preview", cut).expect(200);
+    assertThat(lineValue(preview, "Paracetamol single", "newPrice")).isEqualTo(2.0);
+    assertThat(lineField(preview, "Paracetamol single", "note")).isEqualTo("NOT_ROUNDED_ZERO");
+    Response deep = manager.post("/api/v1/pricing-plans/" + plan + "/bulk", cut);
+    assertThat(deep.expect(403).string("$.action")).isEqualTo("DEEP_PROMOTION");
+    manager
+        .post(
+            "/api/v1/pricing-plans/" + plan + "/bulk", cut, "X-Approval", approveFor(manager, deep))
+        .expect(200);
+    Response after = admin.get("/api/v1/products/" + tablet + "/plan-prices").expect(200);
+    assertThat(planField(after, plan, "basis")).isEqualTo("PRICE");
+    assertThat(number(planField(after, plan, "price"))).isEqualTo(2.0);
+  }
+
   // ------------------------------------------------------------------ helpers
+
+  private String productIn(String category, String name, int price, int cost) {
+    return admin
+        .post(
+            "/api/v1/products",
+            """
+            {"name":"%s","genericName":"%s","dosageForm":"TABLET","schedule":"OTC",
+             "categoryUid":"%s","sellingPrice":%d,"costPrice":%d,"taxRatePercent":0}
+            """
+                .formatted(name, name, category, price, cost))
+        .expect(201)
+        .string("$.data.uid");
+  }
+
+  private double normalOf(String product) {
+    return admin
+        .get("/api/v1/products/" + product)
+        .expect(200)
+        .read("$.data.sellingPrice", Double.class);
+  }
+
+  /** One field of the bulk line of the medicine called {@code name} (there is exactly one). */
+  private static Object lineField(Response bulk, String name, String field) {
+    List<Object> values = bulk.json().read("$.data.lines[?(@.name=='" + name + "')]." + field);
+    assertThat(values).as(name + " in " + bulk.body()).hasSize(1);
+    return values.get(0);
+  }
+
+  private static double lineValue(Response bulk, String name, String field) {
+    return number(lineField(bulk, name, field));
+  }
+
+  /** One field of a plan's row in a medicine's plan prices. */
+  private static Object planField(Response prices, String plan, String field) {
+    List<Object> values = prices.json().read("$.data[?(@.planUid=='" + plan + "')]." + field);
+    assertThat(values).as(plan + " in " + prices.body()).hasSize(1);
+    return values.get(0);
+  }
+
+  private static double number(Object value) {
+    return value instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(value));
+  }
 
   /** A managed login with {@code role}, at one branch when {@code branch} is given. */
   private Api staff(String name, String role, String branch) {
@@ -717,22 +969,26 @@ class PricingApprovalsTest extends IntegrationTest {
 
   /** The product form saved with the insulin's Normal price at {@code price}, as read. */
   private Response editNormal(Api at, int price, String approval) {
-    Response current = admin.get("/api/v1/products/" + insulin).expect(200);
-    String body =
-        """
-        {"name":"%s","genericName":"%s","sku":"%s","dosageForm":"INJECTION","schedule":"OTC",
-         "sellingPrice":%d,"costPrice":%s,"taxRatePercent":0,"active":true,"version":%d}
-        """
-            .formatted(
-                current.string("$.data.name"),
-                current.string("$.data.genericName"),
-                current.string("$.data.sku"),
-                price,
-                current.read("$.data.costPrice", Double.class),
-                current.read("$.data.version", Integer.class));
+    String body = normalBody(price);
     return approval == null
         ? at.put("/api/v1/products/" + insulin, body)
         : at.put("/api/v1/products/" + insulin, body, "X-Approval", approval);
+  }
+
+  /** The product form's body with the insulin's Normal price at {@code price}, as read now. */
+  private String normalBody(int price) {
+    Response current = admin.get("/api/v1/products/" + insulin).expect(200);
+    return """
+        {"name":"%s","genericName":"%s","sku":"%s","dosageForm":"INJECTION","schedule":"OTC",
+         "sellingPrice":%d,"costPrice":%s,"taxRatePercent":0,"active":true,"version":%d}
+        """
+        .formatted(
+            current.string("$.data.name"),
+            current.string("$.data.genericName"),
+            current.string("$.data.sku"),
+            price,
+            current.read("$.data.costPrice", Double.class),
+            current.read("$.data.version", Integer.class));
   }
 
   /** The till's price of one insulin pen for a walk-in customer at the cashier's branch. */

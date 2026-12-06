@@ -22,8 +22,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tz.co.pharmacy.modules.catalogue.domain.Category;
 import tz.co.pharmacy.modules.catalogue.domain.Gtin;
 import tz.co.pharmacy.modules.catalogue.domain.Manufacturer;
@@ -43,7 +41,6 @@ import tz.co.pharmacy.modules.catalogue.ports.inbound.ProductView;
 import tz.co.pharmacy.modules.catalogue.ports.inbound.Schedule;
 import tz.co.pharmacy.modules.catalogue.ports.inbound.Storage;
 import tz.co.pharmacy.modules.catalogue.ports.outbound.ProductStock;
-import tz.co.pharmacy.platform.approval.ApprovalActions;
 import tz.co.pharmacy.platform.bus.DomainEventPublisher;
 import tz.co.pharmacy.platform.kernel.Checks;
 import tz.co.pharmacy.platform.kernel.Page;
@@ -64,10 +61,10 @@ class CatalogueServiceImpl implements CatalogueService {
   private final ProductStock stock;
   private final tz.co.pharmacy.platform.persistence.DocumentNumbers numbers;
   private final PriceHistory priceHistory;
-  private final tz.co.pharmacy.platform.approval.Approvals approvals;
   private final tz.co.pharmacy.platform.persistence.audit.AuditLog audit;
   private final tz.co.pharmacy.modules.catalogue.ports.outbound.PricingSettings settings;
   private final DeepPrices deep;
+  private final ScheduleChanges scheduleChanges;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -306,6 +303,9 @@ class CatalogueServiceImpl implements CatalogueService {
   @Override
   @Transactional
   public ProductView changeProduct(UUID uid, ProductCommand c, boolean active, long version) {
+    // QA-PRICE-5: held before it is read, so the QA-PRICE-3 check below and a plan or branch price
+    // set for it at the same moment run one after the other, each seeing what the other saved.
+    deep.holdOne(uid);
     Product product =
         products
             .findByUid(uid)
@@ -332,9 +332,10 @@ class CatalogueServiceImpl implements CatalogueService {
     if (details.schedule() != scheduleBefore) {
       // FRD-6: the dispensing class decides who may sell a medicine and how; a second person
       // approves every change of it, and the change is kept with its before and after.
-      approveOnce(
-          ApprovalActions.SCHEDULE_CHANGE,
-          product.getName() + ": " + scheduleBefore + " to " + details.schedule());
+      // QA-IMP-2: an import approves its class changes together, for exactly what it changes.
+      scheduleChanges.changed(
+          new ScheduleChanges.Change(
+              product.getSku(), product.getName(), scheduleBefore, details.schedule()));
       Map<String, Object> was = new LinkedHashMap<>();
       was.put("schedule", scheduleBefore == null ? null : scheduleBefore.name());
       Map<String, Object> now = new LinkedHashMap<>();
@@ -372,13 +373,22 @@ class CatalogueServiceImpl implements CatalogueService {
 
   @Override
   @Transactional
-  public void approveNormalPricesTogether() {
-    deep.together();
+  public void holdPrices(Collection<UUID> productUids) {
+    deep.hold(productUids);
   }
 
   @Override
   @Transactional
-  public void requireNormalPriceApproval() {
+  public void approveChangesTogether() {
+    deep.together();
+    scheduleChanges.together();
+  }
+
+  @Override
+  @Transactional
+  public void requireChangesApproval() {
+    // An import's check notes each without stopping (Approvals collects them), so it lists all.
+    scheduleChanges.requireTogether();
     deep.requireTogether();
   }
 
@@ -406,30 +416,6 @@ class CatalogueServiceImpl implements CatalogueService {
         .findByUid(productUid)
         .map(p -> p.isEverControlled() || p.getSchedule() == Schedule.CONTROLLED)
         .orElse(false);
-  }
-
-  private static final String APPROVED_ONCE = CatalogueServiceImpl.class.getName() + ".approved.";
-
-  /**
-   * {@link tz.co.pharmacy.platform.approval.Approvals#require} once per action in the transaction,
-   * so the products of one import are approved together; the mark goes with the transaction.
-   */
-  private void approveOnce(String action, String reference) {
-    String key = APPROVED_ONCE + action;
-    if (TransactionSynchronizationManager.hasResource(key)) {
-      return;
-    }
-    approvals.require(action, BigDecimal.ZERO, reference);
-    if (TransactionSynchronizationManager.isSynchronizationActive()) {
-      TransactionSynchronizationManager.bindResource(key, Boolean.TRUE);
-      TransactionSynchronizationManager.registerSynchronization(
-          new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-              TransactionSynchronizationManager.unbindResourceIfPossible(key);
-            }
-          });
-    }
   }
 
   /** The next free automatic code of the pharmacy: P00001, P00002… past any already taken. */

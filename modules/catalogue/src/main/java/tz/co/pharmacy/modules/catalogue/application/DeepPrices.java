@@ -1,5 +1,7 @@
 package tz.co.pharmacy.modules.catalogue.application;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -8,6 +10,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -17,6 +20,7 @@ import tz.co.pharmacy.modules.catalogue.persistence.BranchPriceRepository;
 import tz.co.pharmacy.modules.catalogue.persistence.PriceListItemRepository;
 import tz.co.pharmacy.modules.catalogue.ports.outbound.PricingSettings;
 import tz.co.pharmacy.platform.approval.ApprovalActions;
+import tz.co.pharmacy.platform.approval.ApprovalReference;
 import tz.co.pharmacy.platform.approval.Approvals;
 import tz.co.pharmacy.platform.kernel.Amounts;
 
@@ -35,7 +39,16 @@ import tz.co.pharmacy.platform.kernel.Amounts;
  * new Normal (rounded up to the cent, as {@link #below}); its reference names the medicine (name
  * and code) and its new Normal price, so an approval for one change cannot be used for another.
  * When one save raises several medicines (a bulk update, an import), the reference is the deepest
- * one's (ties: the smallest code), followed by "and N more", and the amount the deepest percent.
+ * one's (ties: the smallest code), followed by "and N more", and the amount the deepest percent. An
+ * import's reference also ends with a digest of every change it covers, and its 403 lists them
+ * (QA-IMP-2), so an approval for one file never approves another.
+ *
+ * <p>QA-PRICE-5: each check reads what the other order wrote, so the two must not run side by side
+ * for one medicine (a Normal raise and a deep branch price saved a few milliseconds apart each saw
+ * the other's old state and both passed). Every save that changes a medicine's Normal price or one
+ * of the prices judged against it first {@link #hold holds} the medicine: its product row is locked
+ * until the transaction ends, and the check reads only after that, so the second save waits for the
+ * first to commit and is judged against what it wrote.
  */
 @Component
 @RequiredArgsConstructor
@@ -53,6 +66,53 @@ class DeepPrices {
   private final BranchPriceRepository branchPrices;
   private final PriceListItemRepository listItems;
 
+  @PersistenceContext private EntityManager entityManager;
+
+  /**
+   * QA-PRICE-5: holds these medicines' prices until the transaction ends, and returns their Normal
+   * Sale prices as they stand once held (a medicine the pharmacy does not have is left out).
+   *
+   * <p>The lock is the product row's ({@code FOR NO KEY UPDATE}): it waits for any other save
+   * holding the medicine, or changing its row, to commit, and does not block reads, sales or rows
+   * that only refer to the product. A row lock, not an advisory lock, so a bulk update of the whole
+   * catalogue does not fill the database's lock table. Rows are taken in one order (by uid, as the
+   * database orders uuids) in chunks, so two saves holding many medicines, such as two imports or a
+   * bulk update and an import, cannot deadlock. Call it before reading the prices to check.
+   */
+  Map<UUID, BigDecimal> hold(Collection<UUID> productUids) {
+    if (productUids == null || productUids.isEmpty()) {
+      return Map.of();
+    }
+    // The text form of a uuid sorts as the database sorts uuids (byte by byte, unsigned).
+    List<UUID> sorted =
+        productUids.stream()
+            .filter(Objects::nonNull)
+            .distinct()
+            .sorted(Comparator.comparing(UUID::toString))
+            .toList();
+    Map<UUID, BigDecimal> normal = new HashMap<>();
+    for (int from = 0; from < sorted.size(); from += CHUNK) {
+      List<UUID> chunk = sorted.subList(from, Math.min(from + CHUNK, sorted.size()));
+      @SuppressWarnings("unchecked")
+      List<Object[]> rows =
+          entityManager
+              .createNativeQuery(
+                  "select p.uid, p.selling_price from catalogue.products p"
+                      + " where p.uid in (:uids) order by p.uid for no key update")
+              .setParameter("uids", chunk)
+              .getResultList();
+      for (Object[] row : rows) {
+        normal.put((UUID) row[0], (BigDecimal) row[1]);
+      }
+    }
+    return normal;
+  }
+
+  /** {@link #hold} for one medicine: its Normal Sale price once held, null when there is none. */
+  BigDecimal holdOne(UUID productUid) {
+    return productUid == null ? null : hold(List.of(productUid)).get(productUid);
+  }
+
   /**
    * QA-PRICE-1: a price {@code percent} below Normal needs a manager when it is more than the
    * pharmacy's maximum discount: the DEEP_PROMOTION approval, {@code percent} its amount. Null
@@ -64,7 +124,18 @@ class DeepPrices {
     }
   }
 
-  private boolean deep(BigDecimal percent) {
+  /**
+   * {@link #require(BigDecimal, String)} for a price that stands for several (an import's deep
+   * prices, QA-IMP-2): the 403 lists them ({@code items}).
+   */
+  void require(BigDecimal percent, String reference, List<String> items) {
+    if (deep(percent)) {
+      approvals.require(ApprovalActions.DEEP_PROMOTION, percent, reference, items);
+    }
+  }
+
+  /** Whether {@code percent} below Normal is more than the pharmacy's maximum discount. */
+  boolean deep(BigDecimal percent) {
     BigDecimal max = settings.maxDiscountPercent();
     return percent != null && max != null && percent.compareTo(max) > 0;
   }
@@ -131,7 +202,7 @@ class DeepPrices {
 
   private void approveCollected(Pending pending) {
     List<NormalChange> collected = List.copyOf(pending.changes);
-    requireFor(deepened(collected));
+    requireFor(deepened(collected), true);
     pending.changes.removeAll(collected);
   }
 
@@ -181,21 +252,50 @@ class DeepPrices {
    * change's (and how many more). None when empty.
    */
   void requireFor(List<Deepened> deepened) {
+    requireFor(deepened, false);
+  }
+
+  /**
+   * {@link #requireFor(List)}; {@code bound} (an import's changes, QA-IMP-2): the reference also
+   * ends with a digest of every change it covers (code, new Normal, percent), so an approval for
+   * one file never approves another, and the 403 lists the changes ({@code items}).
+   */
+  private void requireFor(List<Deepened> deepened, boolean bound) {
     if (deepened.isEmpty()) {
       return;
     }
-    Deepened deepest =
-        deepened.stream()
-            .max(
-                Comparator.comparing(Deepened::percent)
-                    .thenComparing(
-                        d -> d.change().sku() == null ? "" : d.change().sku(),
-                        Comparator.reverseOrder()))
-            .orElseThrow();
-    String reference =
-        reference(deepest.change())
-            + (deepened.size() > 1 ? " and " + (deepened.size() - 1) + " more" : "");
-    approvals.require(ApprovalActions.DEEP_PROMOTION, deepest.percent(), reference);
+    Comparator<Deepened> deepestFirst =
+        Comparator.comparing(Deepened::percent)
+            .reversed()
+            .thenComparing(d -> d.change().sku() == null ? "" : d.change().sku());
+    List<Deepened> ordered = deepened.stream().sorted(deepestFirst).toList();
+    Deepened deepest = ordered.getFirst();
+    if (!bound) {
+      String reference =
+          reference(deepest.change())
+              + (deepened.size() > 1 ? " and " + (deepened.size() - 1) + " more" : "");
+      approvals.require(ApprovalActions.DEEP_PROMOTION, deepest.percent(), reference);
+      return;
+    }
+    List<String> items =
+        ordered.stream()
+            .map(d -> reference(d.change()) + ", " + d.percent().toPlainString() + "%")
+            .toList();
+    List<String> content =
+        ordered.stream()
+            .map(
+                d ->
+                    d.change().sku()
+                        + "\t"
+                        + Amounts.money(d.change().after()).toPlainString()
+                        + "\t"
+                        + d.percent().toPlainString())
+            .toList();
+    approvals.require(
+        ApprovalActions.DEEP_PROMOTION,
+        deepest.percent(),
+        ApprovalReference.of("", reference(deepest.change()), ordered.size(), content),
+        items);
   }
 
   /**

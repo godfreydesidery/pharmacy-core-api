@@ -100,22 +100,40 @@ public class Approvals {
    * who approved, or empty when none was needed (a destruction names them as its witness).
    */
   public Optional<Approver> require(String action, BigDecimal amount, String reference) {
+    return require(action, amount, reference, null);
+  }
+
+  /**
+   * {@link #require(String, BigDecimal, String)} for an approval that covers several things (the
+   * rows of an import, QA-IMP-2): a refusal also lists them, as {@code items} (at most {@link
+   * ApprovalReference#ITEMS_SHOWN}, in words a person reads: the medicine and its change) and
+   * {@code itemCount}, so the manager sees what they approve. {@code items} null lists nothing.
+   */
+  public Optional<Approver> require(
+      String action, BigDecimal amount, String reference, List<String> items) {
     if (!needed(action, amount)) {
       return Optional.empty();
     }
     BigDecimal value = amount == null ? Amounts.ZERO : Amounts.money(amount);
     List<String> tokens = ApprovalContext.tokens();
-    if (tokens.isEmpty()) {
-      throw Refusal.forbidden(
-              "approval_required",
-              "A manager must approve this ("
-                  + action.toLowerCase().replace('_', ' ')
-                  + (value.signum() > 0 ? ", " + value.toPlainString() : "")
-                  + ").")
-          .with("action", action)
-          .with("amount", value)
-          .with("reference", reference)
-          .with("selfApproval", selfApprovalAllowed());
+    if (tokens.isEmpty() || ApprovalContext.isCollecting()) {
+      Refusal needed =
+          Refusal.forbidden(
+                  "approval_required",
+                  "A manager must approve this ("
+                      + action.toLowerCase().replace('_', ' ')
+                      + (value.signum() > 0 ? ", " + value.toPlainString() : "")
+                      + ").")
+              .with("action", action)
+              .with("amount", value)
+              .with("reference", reference)
+              .with("selfApproval", selfApprovalAllowed());
+      needed = listing(needed, items);
+      if (ApprovalContext.collected(needed)) {
+        // A dry run (an import's check): noted, and the run goes on to find the others.
+        return Optional.empty();
+      }
+      throw needed;
     }
     UUID requester = ExecutionContext.actor().uid();
     UUID branch = ExecutionContext.branchUid().orElse(null);
@@ -158,25 +176,29 @@ public class Approvals {
               > 0;
       if (!forThisAction) {
         // The approvals sent are for other actions of this request: this one needs its own.
-        throw Refusal.forbidden(
-                "approval_required",
-                "A manager must also approve this ("
-                    + action.toLowerCase().replace('_', ' ')
-                    + (value.signum() > 0 ? ", " + value.toPlainString() : "")
-                    + ").")
-            .with("action", action)
-            .with("amount", value)
-            .with("reference", reference)
-            .with("selfApproval", selfApprovalAllowed());
+        Refusal also =
+            Refusal.forbidden(
+                    "approval_required",
+                    "A manager must also approve this ("
+                        + action.toLowerCase().replace('_', ' ')
+                        + (value.signum() > 0 ? ", " + value.toPlainString() : "")
+                        + ").")
+                .with("action", action)
+                .with("amount", value)
+                .with("reference", reference)
+                .with("selfApproval", selfApprovalAllowed());
+        throw listing(also, items);
       }
-      throw Refusal.forbidden(
-              "approval_invalid",
-              "That approval was given for another request, branch or amount, has expired or was"
-                  + " used; ask again.")
-          .with("action", action)
-          .with("amount", value)
-          .with("reference", reference)
-          .with("selfApproval", selfApprovalAllowed());
+      Refusal invalid =
+          Refusal.forbidden(
+                  "approval_invalid",
+                  "That approval was given for another request, branch or amount, has expired or"
+                      + " was used; ask again.")
+              .with("action", action)
+              .with("amount", value)
+              .with("reference", reference)
+              .with("selfApproval", selfApprovalAllowed());
+      throw listing(invalid, items);
     }
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("action", action);
@@ -193,6 +215,19 @@ public class Approvals {
             approverUid instanceof UUID uid ? uid : UUID.fromString(String.valueOf(approverUid)),
             String.valueOf(used.getFirst().get("approved_by_name")),
             self));
+  }
+
+  /**
+   * {@code refusal} (an approval needed or not matching) listing the items it covers, when it
+   * covers several: {@code items} (at most {@link ApprovalReference#ITEMS_SHOWN}) and {@code
+   * itemCount}.
+   */
+  private static Refusal listing(Refusal refusal, List<String> items) {
+    if (items == null) {
+      return refusal;
+    }
+    Refusal listed = refusal.with("items", ApprovalReference.shown(items));
+    return listed.with("itemCount", items.size());
   }
 
   /** Whether the person asking may approve this themselves (the problem's selfApproval member). */

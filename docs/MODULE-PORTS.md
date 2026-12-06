@@ -279,11 +279,35 @@ QA round 2-3 of 5 Dec 2026 (deep prices, QA-PRICE-1 api#122, QA-PRICE-3 api#127)
 //   that raises several products (bulk, import) names the deepest one's reference (ties: the smallest code) + " and N
 //   more", at the deepest percent. Lowering Normal, or a raise that leaves every such price within the maximum, needs
 //   none. Plan rules and promotions are percentages of Normal and are not re-checked.
-// CatalogueService (for an import): void approveNormalPricesTogether();  // collect to the transaction's end
-//                                   void requireNormalPriceApproval();   // one approval for those collected
-//   Changes collected and not approved are asked for before commit (fails closed).
+// CatalogueService (for an import): void approveChangesTogether();  // collect to the transaction's end
+//                                   void requireChangesApproval();  // the approvals of those collected
+//   (renamed from approveNormalPricesTogether / requireNormalPriceApproval by QA-IMP-2: they also collect class
+//   changes.) Changes collected and not approved are asked for before commit (fails closed).
 // Imports: an ImportProblem approval_required (or approval_invalid) also carries its "approval" (action, amount, reference,
 //   branchUid, selfApproval; QA-IMP-1, absent on other problems) and the report lists it in "approvals"; send the file again with X-Approval.
+```
+
+QA round 4 of 5 Dec 2026 (QA-PRICE-5 api#135, QA-PRICE-6 api#136):
+```java
+// QA-PRICE-5: the two deep-price checks above read each other's prices, so for one product they run one after the other.
+//   Every save that changes a Normal Sale price or a price judged against it first holds the product's row
+//   (select ... from catalogue.products where uid in (...) order by uid FOR NO KEY UPDATE) until it commits, then
+//   reads and checks: CatalogueService.changeProduct, PricingService.setPrice (Normal or plan cell), setBranchPrice,
+//   savePriceList / importPriceList (a switched-on plan: its old and new items' products), bulk (applied: every
+//   active product in scope; a preview holds nothing) and the product import (every product the file updates, once,
+//   before the first row). Several products are taken in one order (uid, as the database sorts uuids, chunks of
+//   1000), so two such saves cannot deadlock. A row lock, not an advisory lock: a bulk update of the whole catalogue
+//   must not fill the lock table. It does not block reads, sales or rows that only refer to the product.
+// CatalogueService: void holdPrices(Collection<UUID> productUids);   // hold until the transaction ends, stable order
+// Importer.Batch (delivery): default void begin(List<P> plans);      // each saving transaction, before the first row
+// QA-PRICE-6: rounding never turns a positive price into 0, and never moves a price against the change.
+//   PricingService.bulk (roundTo null = 50, 0 = minor units): when the step would give 0 for a positive price, or end
+//   a rise below the Normal price it starts from (a cut above it), the line keeps the unrounded price to the minor
+//   units (20 + 10% to 50 -> 22.00, not 0 and not 50). Preview and update give the same lines.
+//   BulkLine += String note: null (rounded to the step), NOT_ROUNDED_ZERO or NOT_ROUNDED_REVERSED.
+//   A plan's rule and a promotion (price(...), planPrices RULE): a positive result never rounds to 0 at the minor
+//   units; it is the smallest amount (0.01 TZS, 1 UGX). A price of 0 before it moves stays 0, and a 100% promotion
+//   is exactly 0. Prices set explicitly (product form, plan or branch price, import) are not changed: 0 stays allowed.
 ```
 
 ## partners (`tz.co.pharmacy.modules.partners`)
@@ -1103,4 +1127,66 @@ record ImportReport(String kind, int rows, int creating, int updating, boolean s
 //   An action the check could not foresee comes back from the import as a new approval_required: asked and sent again
 //   with the others (as a request needing two approvals does).
 // Approvals.require: 403 approval_invalid now carries selfApproval too, as approval_required does.
+```
+
+## QA-IMP-2 (6 Dec 2026): one approval covers exactly what the import does
+
+An import used to be approved once per action at the FIRST row's amount and reference, and that approval then covered
+every other row of the action (morphine moved CONTROLLED to OTC on an approval naming paracetamol; 3,000,000 of opening
+stock on an approval of 1.00). Now every import approval is asked once, at the end of the file, for the whole file.
+
+```java
+// CatalogueService: approveChangesTogether() / requireChangesApproval() (renamed, see QA round 2-3 above).
+// StockService (for an import):
+void openingStockTogether();          // collect late opening lines to the transaction's end
+void requireOpeningStockApproval();   // one LATE_OPENING_STOCK approval for those collected
+//   Lines collected and not approved are asked for before commit (fails closed).
+// StockService.openingStock alone (QA-STOCK-5): LATE_OPENING_STOCK amount = the line's value, each unit valued as a
+//   write-off is (StockControls.approvalUnitValue: its own cost when >0 and >= 10% of Normal, else the latest receipt
+//   cost, the average held cost, the Normal price), so a cost-0 line is not 0; reference
+//   "Opening stock <name> (<code>) <batch> × <quantity>". The ledger part of FRD-11 (no journal) is unchanged.
+
+// platform.approval
+final class ApprovalReference {           // MAX = 200 (POST /approvals reference limit), ITEMS_SHOWN = 50
+  static String of(String head, List<String> items, List<String> content);  // head + first + " and N more" + " #" + digest
+  static String of(String head, String first, int count, List<String> content);
+  static String product(String name, String code);   // "Morphine 10mg (P00003)", name cut to 120
+  static String digest(List<String> lines);          // base64url of the first 16 bytes of SHA-256 (22 chars)
+  static String fit(String text, int max); static List<String> shown(List<String> items);
+}
+Optional<Approver> Approvals.require(String action, BigDecimal amount, String reference, List<String> items);
+//   as require(action, amount, reference); its 403 (approval_required / approval_invalid) also carries
+//   "items" (at most 50, words a person reads) and "itemCount".
+static <T> T ApprovalContext.collecting(List<Refusal> needed, Supplier<T> dryRun);
+//   for a run that is always rolled back (an import's check): every require that would answer 403
+//   approval_required is added to needed and the run goes on as if approved, so the check lists every approval.
+// Refusal.with(name, value): a value may now be a list of strings, numbers, booleans (the "items" member).
+```
+
+The rule per action (each reference fits 200 characters; the digest covers every item the approval covers, so an
+approval for one file never approves another file that starts the same way, even one worth less):
+
+| Action | Amount | Reference | items |
+|---|---|---|---|
+| SCHEDULE_CHANGE, changes to or from CONTROLLED | 0 (as one product's PUT) | `N controlled: <name> (<code>): <before> → <after>[ and N more] #<digest>` | `<name> (<code>): <before> → <after>` each |
+| SCHEDULE_CHANGE, other class changes | 0 | `<name> (<code>): <before> → <after>[ and N more] #<digest>` (first by code) | same |
+| LATE_OPENING_STOCK (opening-stock import) | sum of the lines' values (cost-0 rule above) | `Opening stock: <name> (<code>) <batch> × <qty>[ and N more] #<digest>` (first row) | `<name> (<code>) <batch> × <qty> = <value>` each |
+| DEEP_PROMOTION, product import raising Normal | deepest percent (unchanged) | `<name> (<code>): Normal Sale <price>[ and N more] #<digest>` (deepest) | `<that>, <percent>%` each |
+| DEEP_PROMOTION, price-list import | deepest percent (unchanged) | `<plan>: <name> (<code>)[ (<min>+)]: <price>, <percent>%[ and N more] #<digest>` | the deep prices |
+
+Controlled medicines: a file's changes to or from CONTROLLED never share an approval with other class changes; their
+approval says "N controlled" and its items list each one. (Not one approval per controlled product: a request carries
+at most 4 approvals, ApprovalContext.MAX_TOKENS, which would cap a file at 4 controlled changes.) Single saves (the
+product form's PUT, a plan saved by hand, one opening line) keep their own references.
+
+```java
+// delivery.api.v1.imports (JSON): ImportApproval gains two members, absent when null:
+record ImportApproval(String action, BigDecimal amount, String reference, UUID branchUid, boolean selfApproval,
+  List<String> items,        // what the approval covers, words a manager reads (at most 50)
+  Integer itemCount) {}      // how many it covers in all
+// ImportReport.approvals: every approval the import needs, each once (action, amount, reference), no longer one per
+//   action (a file may need two SCHEDULE_CHANGE approvals). The check collects them (ApprovalContext.collecting):
+//   approvals asked for the whole file are problems on the file (row null), so a check names exactly the approvals
+//   the import asks for. An approval that does not cover what the file does (the first row's, a smaller amount, an
+//   approval for a changed file) is approval_invalid: nothing saved.
 ```

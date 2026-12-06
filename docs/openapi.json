@@ -5232,6 +5232,9 @@
           "newPrice" : {
             "type" : "number"
           },
+          "note" : {
+            "type" : "string"
+          },
           "oldPrice" : {
             "type" : "number"
           },
@@ -7285,6 +7288,16 @@
           "branchUid" : {
             "format" : "uuid",
             "type" : "string"
+          },
+          "itemCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "items" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "reference" : {
             "type" : "string"

@@ -29,6 +29,17 @@ public interface ProductRepository
 
   boolean existsByGtinAndUidNot(String gtin, UUID uid);
 
+  /** The uids of the active products (QA-PRICE-5: what a bulk update holds). */
+  @org.springframework.data.jpa.repository.Query(
+      "select p.uid from Product p where p.active = true")
+  List<UUID> activeUids();
+
+  /** The uids of the active products in these categories. */
+  @org.springframework.data.jpa.repository.Query(
+      "select p.uid from Product p join p.category c where p.active = true and c.uid in :categories")
+  List<UUID> activeUidsIn(
+      @org.springframework.data.repository.query.Param("categories") Collection<UUID> categories);
+
   /** How many products are CONTROLLED now or were at any time before. */
   @org.springframework.data.jpa.repository.Query(
       "select count(p) from Product p where p.everControlled = true or p.schedule ="

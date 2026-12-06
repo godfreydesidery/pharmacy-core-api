@@ -88,6 +88,7 @@ class StockServiceImpl implements StockService, ProductSnapshots {
   private final Clock clock;
   private final TenantCalendar calendar;
   private final StockControls controls;
+  private final LateOpenings lateOpenings;
   private final tz.co.pharmacy.platform.persistence.audit.AuditLog audit;
 
   @Override
@@ -111,18 +112,11 @@ class StockServiceImpl implements StockService, ProductSnapshots {
   public MovementView openingStock(ReceiveStockCommand command) {
     UUID branch = ExecutionContext.requireBranch();
     // FRD-11: opening stock belongs to setting a branch up. Once it has sold, received goods or
-    // taken a transfer in, a balance added from nowhere needs a manager (an import of opening
-    // stock is approved once for the file).
+    // taken a transfer in, a balance added from nowhere needs a manager, for what it is worth and
+    // naming what it adds (QA-STOCK-5); an import of opening stock is approved for the whole file
+    // (QA-IMP-2).
     if (movements.tradedAt(branch)) {
-      int units = Math.max(command.quantity(), 0);
-      BigDecimal value =
-          command.unitCost() == null
-              ? BigDecimal.ZERO
-              : command.unitCost().multiply(BigDecimal.valueOf(units));
-      controls.requireOnce(
-          ApprovalActions.LATE_OPENING_STOCK,
-          value,
-          "Opening stock " + (command.reference() == null ? "OPENING" : command.reference()));
+      lateOpenings.opening(command);
     }
     return views.movement(
         stockIn(
@@ -135,6 +129,18 @@ class StockServiceImpl implements StockService, ProductSnapshots {
                 MovementType.OPENING,
                 command.reference() == null ? "OPENING" : command.reference(),
                 command.serialNumbers())));
+  }
+
+  @Override
+  @Transactional
+  public void openingStockTogether() {
+    lateOpenings.together();
+  }
+
+  @Override
+  @Transactional
+  public void requireOpeningStockApproval() {
+    lateOpenings.requireTogether();
   }
 
   @Override

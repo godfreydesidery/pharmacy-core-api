@@ -49,23 +49,47 @@ public interface CatalogueService {
    * those prices is below the new Normal, in percent rounded up to the cent; reference {@code
    * "<name> (<code>): Normal Sale <new price>"}). Lowering it, or a change that leaves every such
    * price within the maximum, needs none.
+   *
+   * <p>QA-PRICE-5: the product is held first ({@link #holdPrices}), so this check and a plan or
+   * branch price set for it at the same moment run one after the other, each judged against what
+   * the other saved.
    */
   ProductView changeProduct(UUID uid, ProductCommand c, boolean active, long version);
 
   /**
-   * QA-PRICE-3, for an import: from now to the end of the current transaction, the DEEP_PROMOTION
-   * approvals {@link #changeProduct} would ask product by product are collected and asked once by
-   * {@link #requireNormalPriceApproval()} (amount the deepest percent; reference the deepest
-   * product's, then "and N more"). Fails closed: changes still unapproved at commit are asked for
-   * then, and the commit is refused without an approval.
+   * QA-PRICE-5: holds these products' prices until the current transaction ends: a save that
+   * changes one of their Normal Sale prices, or a plan or branch price judged against it, waits
+   * until then. The products are taken in one stable order, so a save that changes many (an import)
+   * calls this once, with all of them, before its first change: holding them one by one in its own
+   * order could deadlock with another such save. Products the pharmacy does not have are skipped.
    */
-  void approveNormalPricesTogether();
+  void holdPrices(Collection<UUID> productUids);
 
   /**
-   * One DEEP_PROMOTION approval for the Normal-price changes collected since {@link
-   * #approveNormalPricesTogether()} (403 approval_required); nothing when none needs it.
+   * For an import (QA-PRICE-3, QA-IMP-2): from now to the end of the current transaction, the
+   * approvals {@link #changeProduct} would ask product by product are collected and asked once by
+   * {@link #requireChangesApproval()}, for exactly what the import changes:
+   *
+   * <ul>
+   *   <li>SCHEDULE_CHANGE (amount 0): one approval for the changes to or from CONTROLLED, reference
+   *       {@code N controlled: <name> (<code>): <before> → <after> and N more #<digest>}, and one
+   *       for the other class changes, reference {@code <name> (<code>): <before> → <after> and N
+   *       more #<digest>} (the first by code);
+   *   <li>DEEP_PROMOTION: amount the deepest percent; reference the deepest product's, then "and N
+   *       more", then {@code #<digest>}.
+   * </ul>
+   *
+   * The digest covers every change the approval covers, so it never approves another file; the 403
+   * lists them ({@code items}, {@code itemCount}). Fails closed: changes still unapproved at commit
+   * are asked for then, and the commit is refused without their approval.
    */
-  void requireNormalPriceApproval();
+  void approveChangesTogether();
+
+  /**
+   * The approvals of the changes collected since {@link #approveChangesTogether()} (403
+   * approval_required); nothing when none needs one.
+   */
+  void requireChangesApproval();
 
   /**
    * The products of the controlled-drugs register, by name: every product CONTROLLED now or at any
