@@ -28,8 +28,11 @@ public interface SupplierDebitNotes {
 
   /**
    * Records the supplier's debit note on the receipt: {@code net} before VAT and {@code vat}, base
-   * currency. 404 goods_receipt_not_found; 422 invalid_amount, vat_not_registered (VAT while not
-   * registered), debit_note_base_currency_only (a receipt in a foreign currency).
+   * currency. {@code reference} is the supplier's reference, required (owner's decision of 6 Dec
+   * 2026) and once per supplier. 404 goods_receipt_not_found; 422 invalid_amount,
+   * vat_not_registered (VAT while not registered), debit_note_base_currency_only (a receipt in a
+   * foreign currency), supplier_reference_required (missing or blank, on {@code
+   * supplierReference}), duplicate_debit_note (the supplier's reference is already recorded).
    */
   SupplierDebitNoteView record(
       UUID goodsReceiptUid, BigDecimal net, BigDecimal vat, String reason, String reference);

@@ -109,35 +109,42 @@ class SupplierDebitNotesImpl implements SupplierDebitNotes {
           .with("max", most)
           .with("maxRatePercent", Checks.MAX_VAT_RATE_PERCENT);
     }
-    String supplierReference = Checks.optionalText(reference, "supplierReference", 64);
-    if (supplierReference != null) {
-      // QA-FIN-5: one supplier document is recorded once. Same-reference notes take turns, so
-      // two at once cannot both find none.
-      jdbc.queryForObject(
-          "select 1 from (select pg_advisory_xact_lock(hashtextextended(?, 0))) held",
-          Integer.class,
-          "purchasing.debit_note_reference:"
-              + ExecutionContext.requireTenant()
-              + ":"
-              + receipt.getSupplierUid()
-              + ":"
-              + supplierReference.toLowerCase(java.util.Locale.ROOT));
-      notes
-          .firstWithReference(receipt.getSupplierUid(), supplierReference)
-          .ifPresent(
-              earlier -> {
-                throw Refusal.invalid(
-                        "duplicate_debit_note",
-                        "Debit note "
-                            + supplierReference
-                            + " from this supplier is already recorded as "
-                            + earlier.getNumber()
-                            + ".",
-                        "supplierReference")
-                    .with("number", earlier.getNumber())
-                    .with("supplierReference", supplierReference);
-              });
+    // The owner's decision of 6 Dec 2026: the supplier's reference (the number on their debit
+    // note) is required, so each supplier document is recorded once. Checked here, not by a NOT
+    // NULL column: notes recorded before the decision may have none.
+    if (reference == null || reference.isBlank()) {
+      throw Refusal.invalid(
+          "supplier_reference_required",
+          "Enter the supplier's reference: the number on their debit note.",
+          "supplierReference");
     }
+    String supplierReference = Checks.text(reference, "supplierReference", 64);
+    // QA-FIN-5: one supplier document is recorded once. Same-reference notes take turns, so
+    // two at once cannot both find none.
+    jdbc.queryForObject(
+        "select 1 from (select pg_advisory_xact_lock(hashtextextended(?, 0))) held",
+        Integer.class,
+        "purchasing.debit_note_reference:"
+            + ExecutionContext.requireTenant()
+            + ":"
+            + receipt.getSupplierUid()
+            + ":"
+            + supplierReference.toLowerCase(java.util.Locale.ROOT));
+    notes
+        .firstWithReference(receipt.getSupplierUid(), supplierReference)
+        .ifPresent(
+            earlier -> {
+              throw Refusal.invalid(
+                      "duplicate_debit_note",
+                      "Debit note "
+                          + supplierReference
+                          + " from this supplier is already recorded as "
+                          + earlier.getNumber()
+                          + ".",
+                      "supplierReference")
+                  .with("number", earlier.getNumber())
+                  .with("supplierReference", supplierReference);
+            });
     SupplierDebitNote note =
         notes.saveAndFlush(
             new SupplierDebitNote(

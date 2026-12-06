@@ -13159,6 +13159,9 @@
       },
       "ReturnRequest" : {
         "properties" : {
+          "cashRefundMethod" : {
+            "type" : "string"
+          },
           "lines" : {
             "items" : {
               "$ref" : "#/components/schemas/ReturnLineRequest"
@@ -13587,8 +13590,15 @@
           "amount" : {
             "type" : "number"
           },
+          "insteadOf" : {
+            "enum" : [ "CASH", "CARD", "MOBILE_MONEY", "INSURANCE", "CREDIT", "ACCOUNT_CREDIT", "BANK_TRANSFER", "CHEQUE", "VOUCHER" ],
+            "type" : "string"
+          },
           "method" : {
             "enum" : [ "CASH", "CARD", "MOBILE_MONEY", "INSURANCE", "CREDIT", "ACCOUNT_CREDIT", "BANK_TRANSFER", "CHEQUE", "VOUCHER" ],
+            "type" : "string"
+          },
+          "originalReference" : {
             "type" : "string"
           },
           "reference" : {
@@ -13721,6 +13731,9 @@
           },
           "uid" : {
             "format" : "uuid",
+            "type" : "string"
+          },
+          "voucherCode" : {
             "type" : "string"
           }
         },

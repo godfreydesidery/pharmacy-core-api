@@ -244,7 +244,7 @@ class MoneyRulesTest extends IntegrationTest {
     admin
         .post(
             "/api/v1/goods-receipts/" + receipt + "/debit-notes",
-            "{\"netAmount\":100.500,\"vatAmount\":18.00,\"reason\":\"QA\"}")
+            "{\"netAmount\":100.500,\"vatAmount\":18.00,\"reason\":\"QA\",\"supplierReference\":\"SDN-1\"}")
         .expect(201);
   }
 
@@ -340,7 +340,11 @@ class MoneyRulesTest extends IntegrationTest {
     assertThat(vat.string("$.field")).isEqualTo("vatAmount");
     assertThat(vat.read("$.max", Double.class)).isEqualTo(25.0);
     admin.post(path, "{\"netAmount\":100,\"vatAmount\":25.01,\"reason\":\"QA\"}").expect(422);
-    admin.post(path, "{\"netAmount\":100,\"vatAmount\":25,\"reason\":\"QA\"}").expect(201);
+    admin
+        .post(
+            path,
+            "{\"netAmount\":100,\"vatAmount\":25,\"reason\":\"QA\",\"supplierReference\":\"SDN-3\"}")
+        .expect(201);
 
     String first =
         admin
@@ -358,9 +362,25 @@ class MoneyRulesTest extends IntegrationTest {
     assertThat(again.string("$.reason")).isEqualTo("duplicate_debit_note");
     assertThat(again.string("$.field")).isEqualTo("supplierReference");
     assertThat(again.string("$.number")).isEqualTo(first);
-    // Without a reference nothing is matched.
-    admin.post(path, "{\"netAmount\":10,\"vatAmount\":1.8,\"reason\":\"QA\"}").expect(201);
-    admin.post(path, "{\"netAmount\":10,\"vatAmount\":1.8,\"reason\":\"QA\"}").expect(201);
+    // Another supplier document: another reference.
+    admin
+        .post(
+            path,
+            "{\"netAmount\":10,\"vatAmount\":1.8,\"reason\":\"QA\",\"supplierReference\":\"SDN-5\"}")
+        .expect(201);
+
+    // The owner's decision of 6 Dec 2026: the supplier's reference is required.
+    for (String missing :
+        List.of(
+            "{\"netAmount\":10,\"vatAmount\":1.8,\"reason\":\"QA\"}",
+            "{\"netAmount\":10,\"vatAmount\":1.8,\"reason\":\"QA\",\"supplierReference\":null}",
+            "{\"netAmount\":10,\"vatAmount\":1.8,\"reason\":\"QA\",\"supplierReference\":\"  \"}")) {
+      Response refused = admin.post(path, missing).expect(422);
+      assertThat(refused.string("$.reason")).as(missing).isEqualTo("supplier_reference_required");
+      assertThat(refused.string("$.field")).isEqualTo("supplierReference");
+    }
+    List<Object> notes = admin.get(path).expect(200).json().read("$.data[*].supplierReference");
+    assertThat(notes).hasSize(3).doesNotContainNull();
   }
 
   // ------------------------------------------------------------------ exchange rates
