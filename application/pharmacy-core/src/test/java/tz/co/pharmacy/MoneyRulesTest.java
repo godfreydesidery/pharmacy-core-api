@@ -27,8 +27,8 @@ import tz.co.pharmacy.support.Staff;
  */
 class MoneyRulesTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
-  private static final String STAFF_PASSWORD = "Staff#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
+  private static final String STAFF_PASSWORD = "Mtende#2026x-strong";
 
   private Api anonymous;
   private Api admin;

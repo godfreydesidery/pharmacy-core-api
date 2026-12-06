@@ -33,7 +33,7 @@ import tz.co.pharmacy.support.Staff;
  */
 class PlanStartCheckTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
   private static final String STAFF_PASSWORD = "Pharm#2026x-strong";
   private static final ZoneId DAR = ZoneId.of("Africa/Dar_es_Salaam");
 

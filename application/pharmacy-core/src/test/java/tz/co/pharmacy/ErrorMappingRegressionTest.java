@@ -26,7 +26,7 @@ import tz.co.pharmacy.support.IntegrationTest;
  */
 class ErrorMappingRegressionTest extends IntegrationTest {
 
-  private static final String ADMIN_PASSWORD = "Admin#2026x-strong";
+  private static final String ADMIN_PASSWORD = "Mnazi#2026x-strong";
   private static final String NUL = "\\u0000";
 
   private final Logger adviceLog = (Logger) LoggerFactory.getLogger(ProblemAdvice.class);

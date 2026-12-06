@@ -47,6 +47,7 @@ class UserAdministrationImpl implements UserAdministration {
   private final RoleRepository roles;
   private final MembershipRepository memberships;
   private final Passwords passwords;
+  private final PasswordOwners owners;
   private final AuditLog audit;
   private final SessionRepository sessions;
   private final Seats seats;
@@ -57,6 +58,7 @@ class UserAdministrationImpl implements UserAdministration {
       RoleRepository roles,
       MembershipRepository memberships,
       Passwords passwords,
+      PasswordOwners owners,
       AuditLog audit,
       SessionRepository sessions,
       Seats seats,
@@ -65,6 +67,7 @@ class UserAdministrationImpl implements UserAdministration {
     this.roles = roles;
     this.memberships = memberships;
     this.passwords = passwords;
+    this.owners = owners;
     this.sessions = sessions;
     this.seats = seats;
     this.clock = clock;
@@ -185,13 +188,21 @@ class UserAdministrationImpl implements UserAdministration {
         users
             .findByEmail(email)
             .orElseGet(
-                () ->
-                    users.save(
-                        new User(
-                            email,
-                            Checks.text(command.name(), "name", 120),
-                            passwords.hash(command.password(), "password"),
-                            false)));
+                () -> {
+                  String name = Checks.text(command.name(), "name", 120);
+                  // Not the person's own name nor this pharmacy's (QA-AUTH-9b).
+                  return users.save(
+                      new User(
+                          email,
+                          name,
+                          passwords.hash(
+                              command.password(),
+                              "password",
+                              email,
+                              false,
+                              owners.forNew(name, tenant)),
+                          false));
+                });
     if (memberships.existsByUserUidAndTenantUid(user.getUid(), tenant)) {
       throw Refusal.conflict("already_a_member", email + " is already a member of this tenant.");
     }
@@ -413,12 +424,19 @@ class UserAdministrationImpl implements UserAdministration {
           existing.map(membership -> AccessViews.member(membership, found.get())).orElse(null),
           admin.getUid());
     }
+    String name = Checks.text(administrator.name(), "admin.name", 120);
+    // Signing up: not the owner's name nor the name or code of the pharmacy being registered.
     User user =
         users.save(
             new User(
                 email,
-                Checks.text(administrator.name(), "admin.name", 120),
-                passwords.hash(administrator.password(), "admin.password"),
+                name,
+                passwords.hash(
+                    administrator.password(),
+                    "admin.password",
+                    email,
+                    false,
+                    owners.forNew(name, tenant)),
                 false));
     Membership membership = memberships.save(new Membership(user.getUid(), admin, true, List.of()));
     return new tz.co.pharmacy.modules.access.ports.inbound.SeededTenant(
@@ -439,12 +457,14 @@ class UserAdministrationImpl implements UserAdministration {
     if (users.findByEmail(email).isPresent()) {
       throw Refusal.conflict("duplicate_email", "A user with email " + email + " exists.");
     }
+    String name = Checks.text(command.name(), "name", 120);
     User user =
         users.save(
             new User(
                 email,
-                Checks.text(command.name(), "name", 120),
-                passwords.hash(command.password(), "password"),
+                name,
+                passwords.hash(
+                    command.password(), "password", email, false, Passwords.Owner.person(name)),
                 true));
     return AccessViews.user(user);
   }

@@ -132,7 +132,7 @@ class QaRegressionLimitsTest extends IntegrationTest {
                 {"code":"%s","name":"Billing %s","legalName":"Billing %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Admin","email":"%s@test.local","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Admin","email":"%s@test.local","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, code.toLowerCase()))
             .expect(201)

@@ -56,12 +56,12 @@ class AccountSecurityTest extends IntegrationTest {
                 {"code":"%s","name":"Secure %s","legalName":"Secure %s Ltd","country":"TZ",
                  "currency":"TZS","timezone":"Africa/Dar_es_Salaam",
                  "headOffice":{"code":"HQ","name":"Head Office"},
-                 "admin":{"name":"Amina Hassan","email":"%s","password":"Admin#2026x-strong"}}
+                 "admin":{"name":"Amina Hassan","email":"%s","password":"Mnazi#2026x-strong"}}
                 """
                     .formatted(code, code, code, email))
             .expect(201)
             .string("$.data.uid");
-    person = anonymous.as(anonymous.signIn(email, "Admin#2026x-strong"));
+    person = anonymous.as(anonymous.signIn(email, "Mnazi#2026x-strong"));
   }
 
   private static String newPhone() {
@@ -95,12 +95,12 @@ class AccountSecurityTest extends IntegrationTest {
     person
         .post(
             "/api/v1/auth/email-change",
-            "{\"newEmail\":\"%s\",\"password\":\"Admin#2026x-strong\"}".formatted(next))
+            "{\"newEmail\":\"%s\",\"password\":\"Mnazi#2026x-strong\"}".formatted(next))
         .expect(202);
     assertThat(person.get("/api/v1/auth/security").expect(200).string("$.data.pendingEmail"))
         .isEqualTo(next);
     // Nothing changed yet: the old email still signs in.
-    anonymous.signIn(email, "Admin#2026x-strong");
+    anonymous.signIn(email, "Mnazi#2026x-strong");
 
     String token =
         Outbox.token(outbox.platformMessage("access.email_confirm", "EMAIL", next, true));
@@ -113,9 +113,9 @@ class AccountSecurityTest extends IntegrationTest {
     anonymous
         .post(
             "/api/v1/auth/sign-in",
-            "{\"email\":\"%s\",\"password\":\"Admin#2026x-strong\"}".formatted(email))
+            "{\"email\":\"%s\",\"password\":\"Mnazi#2026x-strong\"}".formatted(email))
         .expect(401);
-    Api renamed = anonymous.as(anonymous.signIn(next, "Admin#2026x-strong"));
+    Api renamed = anonymous.as(anonymous.signIn(next, "Mnazi#2026x-strong"));
     assertThat(outbox.platformMessage("access.email_changed", "EMAIL", email, true))
         .contains("ne***@test.local");
     assertThat(history(renamed)).contains("EMAIL_CHANGE_REQUESTED", "EMAIL_CHANGED", "SIGN_IN");
@@ -131,14 +131,14 @@ class AccountSecurityTest extends IntegrationTest {
     person
         .post(
             "/api/v1/auth/email-change",
-            "{\"newEmail\":\"%s\",\"password\":\"Admin#2026x-strong\"}".formatted(next))
+            "{\"newEmail\":\"%s\",\"password\":\"Mnazi#2026x-strong\"}".formatted(next))
         .expect(202);
     String confirm =
         Outbox.token(outbox.platformMessage("access.email_confirm", "EMAIL", next, true));
     anonymous
         .post("/api/v1/auth/email-change/confirm", "{\"token\":\"%s\"}".formatted(confirm))
         .expect(200);
-    Api mover = anonymous.as(anonymous.signIn(next, "Admin#2026x-strong"));
+    Api mover = anonymous.as(anonymous.signIn(next, "Mnazi#2026x-strong"));
 
     // The old address is told, with a link that undoes it.
     String notice = outbox.platformMessage("access.email_changed", "EMAIL", email, true);
@@ -154,7 +154,7 @@ class AccountSecurityTest extends IntegrationTest {
     mover
         .post(
             "/api/v1/auth/email-change",
-            "{\"newEmail\":\"%s\",\"password\":\"Admin#2026x-strong\"}".formatted(third))
+            "{\"newEmail\":\"%s\",\"password\":\"Mnazi#2026x-strong\"}".formatted(third))
         .expect(202);
     String onward =
         Outbox.token(outbox.platformMessage("access.email_confirm", "EMAIL", third, true));
@@ -176,7 +176,7 @@ class AccountSecurityTest extends IntegrationTest {
     anonymous
         .post(
             "/api/v1/auth/sign-in",
-            "{\"email\":\"%s\",\"password\":\"Admin#2026x-strong\"}".formatted(next))
+            "{\"email\":\"%s\",\"password\":\"Mnazi#2026x-strong\"}".formatted(next))
         .expect(401);
     // Single use, and the onward change asked for meanwhile is cancelled.
     anonymous
@@ -197,7 +197,7 @@ class AccountSecurityTest extends IntegrationTest {
             """
             {"code":"%s","name":"Other","legalName":"Other Ltd","country":"TZ","currency":"TZS",
              "timezone":"Africa/Dar_es_Salaam","headOffice":{"code":"HQ","name":"Head Office"},
-             "admin":{"name":"Other","email":"%s","password":"Admin#2026x-strong"}}
+             "admin":{"name":"Other","email":"%s","password":"Mnazi#2026x-strong"}}
             """
                 .formatted(
                     "TK" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(), other))
@@ -205,7 +205,7 @@ class AccountSecurityTest extends IntegrationTest {
     person
         .post(
             "/api/v1/auth/email-change",
-            "{\"newEmail\":\"%s\",\"password\":\"Admin#2026x-strong\"}".formatted(other))
+            "{\"newEmail\":\"%s\",\"password\":\"Mnazi#2026x-strong\"}".formatted(other))
         .expect(202);
     assertThat(outbox.platformMessage("access.email_in_use", "EMAIL", other, true)).isNotBlank();
     assertThat(outbox.platformMessage("access.email_confirm", "EMAIL", other, false)).isNull();
@@ -250,12 +250,12 @@ class AccountSecurityTest extends IntegrationTest {
             """
             {"code":"%s","name":"Second","legalName":"Second Ltd","country":"TZ","currency":"TZS",
              "timezone":"Africa/Dar_es_Salaam","headOffice":{"code":"HQ","name":"Head Office"},
-             "admin":{"name":"Baraka","email":"%s","password":"Admin#2026x-strong"}}
+             "admin":{"name":"Baraka","email":"%s","password":"Mnazi#2026x-strong"}}
             """
                 .formatted(
                     "SC" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(), second))
         .expect(201);
-    Api other = anonymous.as(anonymous.signIn(second, "Admin#2026x-strong"));
+    Api other = anonymous.as(anonymous.signIn(second, "Mnazi#2026x-strong"));
     other.post("/api/v1/auth/phone", "{\"phone\":\"%s\"}".formatted(phone)).expect(202);
     String otherCode =
         Api.eventuallyValue(
@@ -377,13 +377,13 @@ class AccountSecurityTest extends IntegrationTest {
   @DisplayName("staff logins have no email change, phone or recovery of their own")
   void managedLoginsRefused() {
     Api admin = person.in(tenant, null);
-    Staff.Login juma = Staff.login(admin, anonymous, "Juma", "CASHIER", "Juma#2026xyz-strong");
-    Api staff = anonymous.as(anonymous.signIn(juma.signIn(), "Juma#2026xyz-strong"));
+    Staff.Login juma = Staff.login(admin, anonymous, "Juma", "CASHIER", "Ndizi#2026xyz-strong");
+    Api staff = anonymous.as(anonymous.signIn(juma.signIn(), "Ndizi#2026xyz-strong"));
     assertThat(
             staff
                 .post(
                     "/api/v1/auth/email-change",
-                    "{\"newEmail\":\"juma@test.local\",\"password\":\"Juma#2026xyz-strong\"}")
+                    "{\"newEmail\":\"juma@test.local\",\"password\":\"Ndizi#2026xyz-strong\"}")
                 .expect(422)
                 .string("$.reason"))
         .isEqualTo("managed_login");

@@ -1,5 +1,6 @@
 package tz.co.pharmacy.modules.access.application;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -24,8 +25,10 @@ import tz.co.pharmacy.platform.kernel.Refusal;
  *   <li>Not a commonly used or easily guessed password: a blocklist of the most common ones, one
  *       character repeated, a run like {@code 12345678} or {@code abcdefgh}, the account's own
  *       email name, or, whatever the length (QA-AUTH-9), a short piece repeated, or only common
- *       words and keyboard walks padded with digits ({@code passwordpassword}, {@code
- *       Password1234567}, {@code qwertyuiopasdfgh}): see {@link #patterned}.
+ *       words, years and keyboard walks padded with digits ({@code passwordpassword}, {@code
+ *       Password1234567}, {@code qwertyuiopasdfgh}, {@code Welcome2026Welcome}): see {@link
+ *       #patterned}. Nor may it contain the person's display name or a word of it, or the name or
+ *       code of a pharmacy they belong to (QA-AUTH-9b): see {@link Owner}.
  *   <li>Argon2id with 19 MiB, 2 iterations, 1 lane (OWASP's minimum). Hashes made with the older
  *       settings still verify: the settings are stored in each hash.
  *   <li>At most a few hashes at once per server, so a burst of sign-ins or password changes cannot
@@ -166,7 +169,12 @@ class Passwords {
 
   /** The same for an account that has ({@code secondFactor}) or lacks a second factor. */
   String hash(String password, String field, String email, boolean secondFactor) {
-    String accepted = acceptable(password, field, email, secondFactor);
+    return hash(password, field, email, secondFactor, Owner.NONE);
+  }
+
+  /** The same, also refusing a password made of the names of its {@code owner}. */
+  String hash(String password, String field, String email, boolean secondFactor, Owner owner) {
+    String accepted = acceptable(password, field, email, secondFactor, owner);
     return limited(() -> encoder.encode(accepted));
   }
 
@@ -214,6 +222,15 @@ class Passwords {
    * common_password for a guessable one.
    */
   static String acceptable(String password, String field, String email, boolean secondFactor) {
+    return acceptable(password, field, email, secondFactor, Owner.NONE);
+  }
+
+  /**
+   * The same, also refusing (common_password) a password that contains the display name of its
+   * {@code owner}, a word of it, or the name or code of one of their pharmacies (QA-AUTH-9b).
+   */
+  static String acceptable(
+      String password, String field, String email, boolean secondFactor, Owner owner) {
     int length = password == null ? 0 : password.codePointCount(0, password.length());
     int minimum = minimum(secondFactor);
     if (length < minimum) {
@@ -238,11 +255,12 @@ class Passwords {
         || repeated(lower)
         || run(lower)
         || ownName(lower, email)
-        || patterned(lower)) {
+        || patterned(lower)
+        || named(lower, owner)) {
       throw Refusal.invalid(
           "common_password",
           "That password is too easy to guess; choose one that is not a common word, a run of"
-              + " keys or your own name.",
+              + " keys, your own name or your pharmacy's name.",
           field);
     }
     return password;
@@ -355,8 +373,9 @@ class Passwords {
    * <ul>
    *   <li>is one piece repeated, shorter than the length a password must have alone ({@code
    *       passwordpassword}, {@code abcabcabcabcabc});
-   *   <li>is made only of common words, keyboard walks and runs ({@code Password1234567}, {@code
-   *       qwertyuiopasdfgh}, {@code iloveyouiloveyou}, {@code 123456789012345}).
+   *   <li>is made only of common words, years, keyboard walks and runs ({@code Password1234567},
+   *       {@code qwertyuiopasdfgh}, {@code iloveyouiloveyou}, {@code 123456789012345}, {@code
+   *       Welcome2026Welcome}).
    * </ul>
    */
   static boolean patterned(String lower) {
@@ -420,7 +439,7 @@ class Passwords {
     return false;
   }
 
-  /** Whether {@code text} is made only of common words and keyboard or alphabet walks. */
+  /** Whether {@code text} is made only of common words, years and keyboard or alphabet walks. */
   private static boolean common(String text) {
     int length = text.length();
     boolean[] reachable = new boolean[length + 1];
@@ -431,12 +450,17 @@ class Passwords {
       }
       for (int end = i + WALK_PIECE; end <= length; end++) {
         String piece = text.substring(i, end);
-        if (COMMON_WORDS.contains(piece) || walked(piece)) {
+        if (COMMON_WORDS.contains(piece) || walked(piece) || year(piece)) {
           reachable[end] = true;
         }
       }
     }
     return reachable[length];
+  }
+
+  /** A year people put in passwords, 1900 to 2099: {@code Welcome2026Welcome}. */
+  private static boolean year(String piece) {
+    return piece.length() == 4 && piece.matches("(19|20)[0-9]{2}");
   }
 
   private static boolean walked(String piece) {
@@ -467,13 +491,100 @@ class Passwords {
     return true;
   }
 
-  /** The part of the email before the @ (or the staff username), when it is 4 letters or more. */
+  /**
+   * The part of the email before the @ (or the staff username), when it is 4 letters or more. Not
+   * for operator-configured passwords, as {@link #named}.
+   */
   private static boolean ownName(String lower, String email) {
-    if (email == null) {
+    if (email == null || operatorService()) {
       return false;
     }
     String name = email.toLowerCase(Locale.ROOT).split("@")[0].replaceAll("[^a-z0-9]", "");
     return name.length() >= 4 && lower.replaceAll("[^a-z0-9]", "").contains(name);
+  }
+
+  /** The shortest name, word of a name or pharmacy code a password may not contain. */
+  private static final int NAME_PIECE = 4;
+
+  /**
+   * Whose password it is (QA-AUTH-9b): the person's display name ({@code name}, null when unknown)
+   * and the names and codes of the pharmacies they belong to or are being added to. For a person
+   * who has no account yet, the names given in the request.
+   */
+  record Owner(String name, List<String> pharmacies) {
+
+    /** Nothing known. */
+    static final Owner NONE = new Owner(null, List.of());
+
+    Owner {
+      pharmacies =
+          pharmacies == null
+              ? List.of()
+              : pharmacies.stream().filter(java.util.Objects::nonNull).toList();
+    }
+
+    /** A person with no pharmacy known. */
+    static Owner person(String name) {
+      return new Owner(name, List.of());
+    }
+
+    /** The same person, also in {@code more} pharmacies (names and codes). */
+    Owner with(Collection<String> more) {
+      List<String> all = new java.util.ArrayList<>(pharmacies);
+      all.addAll(more);
+      return new Owner(name, all);
+    }
+  }
+
+  /**
+   * QA-AUTH-9b: whether the password, read without case, spaces and punctuation (and again with
+   * look-alike characters read as letters), contains the owner's display name or a word of it of
+   * {@value #NAME_PIECE} letters or more ({@code SEED Cashier ARU 2026}, {@code Juma#2026-strong}
+   * for Juma Ali), or the whole name or code of one of their pharmacies ({@code seed other pharmacy
+   * qa}). Not for operator-configured passwords (the root bootstrap and the demonstration seed),
+   * whose values the operator chose and publishes.
+   */
+  static boolean named(String lower, Owner owner) {
+    if (owner == null || operatorService()) {
+      return false;
+    }
+    List<String> forms = List.of(letters(lower), letters(plain(lower)));
+    if (owner.name() != null) {
+      String person = owner.name().toLowerCase(Locale.ROOT);
+      if (contains(forms, letters(person))) {
+        return true;
+      }
+      for (String word : person.split("[^\\p{L}\\p{N}]+")) {
+        if (word.codePoints().filter(Character::isLetter).count() >= NAME_PIECE
+            && contains(forms, word)) {
+          return true;
+        }
+      }
+    }
+    for (String pharmacy : owner.pharmacies()) {
+      if (contains(forms, letters(pharmacy.toLowerCase(Locale.ROOT)))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Letters and digits only: spaces, punctuation and symbols dropped. */
+  private static String letters(String text) {
+    return text.replaceAll("[^\\p{L}\\p{N}]", "");
+  }
+
+  /** Whether one of the forms contains {@code piece}, when it has 4 characters or more. */
+  private static boolean contains(List<String> forms, String piece) {
+    if (piece.codePointCount(0, piece.length()) < NAME_PIECE) {
+      return false;
+    }
+    for (String form : forms) {
+      if (form.contains(piece)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private <T> T limited(java.util.function.Supplier<T> work) {
