@@ -65,7 +65,7 @@
         <!-- The tests' PostgreSQL major is production's (Railway and RDS run 18); move both together. -->
         <embedded-postgres-binaries.version>18.7.0</embedded-postgres-binaries.version>
         <!-- AWS SDK for Java v2 (the files module's S3-compatible store), through its BOM. -->
-        <awssdk.version>2.59.10</awssdk.version>
+        <awssdk.version>2.59.16</awssdk.version>
         <spotless.version>3.12.0</spotless.version>
         <google-java-format.version>1.30.0</google-java-format.version>
         <sentry.version>8.66.0</sentry.version>
