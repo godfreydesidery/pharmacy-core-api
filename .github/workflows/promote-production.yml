@@ -64,5 +64,5 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$COOLIFY_DEPLOY_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then echo "Coolify webhook not configured; skipped."; exit 0; fi
-          curl -fsS --max-time 60 -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_DEPLOY_URL" > /dev/null
+          curl -fsS --max-time 60 -X POST -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_DEPLOY_URL" > /dev/null
           echo "Coolify production redeploy requested for ${{ inputs.commit }}"
