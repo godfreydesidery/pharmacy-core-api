@@ -129,6 +129,7 @@ exposed. Rotate as above, and also replace the secrets themselves:
 - the provider API keys and passwords are changed at the providers;
 - the webhook secrets are rotated (`POST /api/v1/webhooks/{uid}/rotate-secret`).
 
-### Railway (test environment)
+### UAT server (Coolify)
 
-The same variables apply. Railway has no secret store, so set the keys as service variables.
+The same variables apply. Set the keys as environment variables of the `pharmacy-api` application in
+Coolify (project Pharmacy Core, environment uat), then redeploy it.

@@ -141,9 +141,10 @@ PHARMACY_DB_MIGRATIONS_ENABLED=false JAVA_TOOL_OPTIONS="-Xmx384m" \
   --pharmacy.files.copy-local-to-s3=true --spring.main.web-application-type=none
 ```
 
-On Railway, run it inside the API's own container (`railway ssh`), which is the one with the
-volume. Give the second JVM its own `-Xmx`, because the container's `JAVA_TOOL_OPTIONS` assumes it
-is alone. Railway has no task role, so use a dedicated IAM user for the move:
+On the UAT server, run it inside the API's own container (Coolify's terminal for `pharmacy-api`,
+or `docker exec` on the host), which is the one with the `/data/files` volume. Give the second JVM
+its own `-Xmx`, because the container's `JAVA_TOOL_OPTIONS` assumes it is alone. The server has no
+task role, so use a dedicated IAM user for the move:
 
 - give it only the bucket permissions above;
 - pass its keys as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`;

@@ -5,9 +5,7 @@
 FROM maven:3.9-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS build
 WORKDIR /src
 COPY . .
-# Railway requires cache mount ids prefixed s/<service id>- (here the pharmacy-core-test api service);
-# any other BuildKit treats the id as an ordinary cache name.
-RUN --mount=type=cache,id=s/7cfd8ac3-f354-4387-8431-f16d28f68c5e-/root/.m2,target=/root/.m2 \
+RUN --mount=type=cache,id=pharmacy-core-api-m2,target=/root/.m2 \
     mvn -B -q -pl application/pharmacy-core -am package -DskipTests -Dspotless.check.skip=true \
  && cp application/pharmacy-core/target/pharmacy-core-*-exec.jar /src/app.jar
 
@@ -30,8 +28,9 @@ COPY --from=layers --chown=pharmacy:pharmacy /layers/extracted/spring-boot-loade
 COPY --from=layers --chown=pharmacy:pharmacy /layers/extracted/snapshot-dependencies/ ./
 COPY --from=layers --chown=pharmacy:pharmacy /layers/extracted/application/ ./
 USER pharmacy
-# Exports and Tomcat write to the system temp directory (/tmp). No VOLUME here: Railway refuses
-# images that declare one. On ECS the API runs without a read-only root filesystem for now.
+# Exports and Tomcat write to the system temp directory (/tmp). No VOLUME here: the platform
+# mounts storage where it is needed (Coolify mounts /data/files on the UAT server). On ECS the API
+# runs without a read-only root filesystem for now.
 # Out of memory, the JVM exits rather than limping on half-broken, so the platform restarts it.
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Duser.timezone=UTC"
 EXPOSE 8080
