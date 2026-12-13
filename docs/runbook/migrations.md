@@ -11,14 +11,14 @@ neither owns the schemas nor bypasses row-level security.
 
 | Mode | What the process does | Owner credentials | Use |
 |---|---|---|---|
-| `migrate-and-run` (default) | Migrates at start, then serves | needed | A laptop, Railway |
+| `migrate-and-run` (default) | Migrates at start, then serves | needed | A laptop, the UAT server (one API container) |
 | `migrate-only` | Migrates every schema and exits: code 0 when all are at the latest version, 1 on failure. No web server, no pool | needed | The one-off ECS task before a deploy |
 | `run-only` | Never migrates. On start it reads each schema's history as the application role and refuses to start if a migration is pending or an applied one differs from this build | **not needed**: leave `PHARMACY_DB_OWNER_PASSWORD` unset | The ECS API service |
 
 - **The old switch.** `PHARMACY_DB_MIGRATIONS_ENABLED=false` still means `run-only`.
 - **A warning, not a refusal.** In production the API logs a warning when it runs `migrate-and-run`, because that
   instance holds the owner password and so can turn row-level security off. It also warns when a `run-only`
-  service still holds the owner password. Railway still migrates at start, so neither stops the API yet.
+  service still holds the owner password. The UAT server still migrates at start, so neither stops the API yet.
 - **Migrations newer than the build.** In `run-only`, migrations that the database has and this build does not
   are allowed. During a rolling deploy, the previous release's tasks keep starting against the newer schema.
   Migrations are additive (expand, migrate, contract), so the previous release keeps working on it.
@@ -196,7 +196,8 @@ database as it stood just before that migration ran:
   - **Already applied.** Three migrations that already ran are allowlisted with their reason:
     `audit/V4` (a partitioned table), `integrations/V4` and `notifications/V5` (both before production traffic).
 
-## Railway
+## UAT server (Coolify)
 
-Railway keeps `migrate-and-run`: one service, migrating at start, as before. Its start-up log carries the
-production-safety warning until it moves to the same pre-deploy step.
+The UAT server (`pharmacy-uat.davaghana.app`, Coolify on EC2) keeps `migrate-and-run`: one API
+container, migrating at start. Its start-up log carries the production-safety warning until it moves to
+the same pre-deploy step.

@@ -12,7 +12,7 @@ updates:
       aws:
         patterns: ["software.amazon.awssdk*"]
     ignore:
-      # The tests' PostgreSQL major follows production's (18 on Railway and RDS); moved by hand.
+      # The tests' PostgreSQL major follows production's (18 on the UAT server and RDS); moved by hand.
       - dependency-name: "io.zonky.test.postgres:embedded-postgres-binaries-bom"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
