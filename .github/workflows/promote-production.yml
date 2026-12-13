@@ -1,0 +1,68 @@
+name: promote-production
+
+# Production is deployed by hand: run this workflow (Actions -> promote-production -> Run workflow)
+# with the commit that passed UAT. It does not build anything: it points the "production" tag at
+# the image publish-image already built for that commit, so production runs exactly what UAT
+# tested. Then, when the repository secrets COOLIFY_PRODUCTION_DEPLOY_URL (the production
+# resource's deploy webhook) and COOLIFY_TOKEN are set, Coolify is asked to redeploy production.
+# Only main can be promoted, and runs wait for the `production` environment's rules (add required
+# reviewers there to need an approval).
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full commit SHA on main to promote (the one tested on UAT)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: promote-production-api
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/godfreydesidery/pharmacy-core-api
+
+jobs:
+  promote:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check the commit is on main
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the full 40-character commit SHA."; exit 1; }
+          git merge-base --is-ancestor "$COMMIT" origin/main || { echo "$COMMIT is not on main."; exit 1; }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point the production tag at the commit's image
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE:$COMMIT" > /dev/null \
+            || { echo "No image for $COMMIT: publish-image has not built it."; exit 1; }
+          docker buildx imagetools create --tag "$IMAGE:production" "$IMAGE:$COMMIT"
+          echo "$IMAGE:production -> $COMMIT"
+      - name: Ask Coolify to redeploy production (when configured)
+        env:
+          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_PRODUCTION_DEPLOY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$COOLIFY_DEPLOY_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then echo "Coolify webhook not configured; skipped."; exit 0; fi
+          curl -fsS --max-time 60 -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_DEPLOY_URL" > /dev/null
+          echo "Coolify production redeploy requested for ${{ inputs.commit }}"

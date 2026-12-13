@@ -5,8 +5,9 @@ name: publish-image
 #   ghcr.io/godfreydesidery/pharmacy-core-api:main           (moves with main)
 # The UAT server (Coolify on EC2) pulls these images instead of building on the server, which has
 # too little memory for a Maven build next to the running apps.
-# Optional: when the repository secrets COOLIFY_DEPLOY_URL (the resource's deploy webhook) and
-# COOLIFY_TOKEN (a Coolify API token) are set, Coolify is asked to redeploy after the push.
+# Optional: when the repository secrets COOLIFY_UAT_DEPLOY_URL (the UAT resource's deploy webhook) and
+# COOLIFY_TOKEN (a Coolify API token) are set, Coolify redeploys UAT after the push.
+# Production is never deployed from here: see promote-production.yml.
 on:
   push:
     branches: [main]
@@ -49,12 +50,12 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:main
-      - name: Ask Coolify to redeploy (when configured)
+      - name: Ask Coolify to redeploy UAT (when configured)
         env:
-          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_DEPLOY_URL }}
+          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_UAT_DEPLOY_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-        if: ${{ env.COOLIFY_DEPLOY_URL != '' && env.COOLIFY_TOKEN != '' }}
         run: |
           set -euo pipefail
+          if [ -z "$COOLIFY_DEPLOY_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then echo "Coolify webhook not configured; skipped."; exit 0; fi
           curl -fsS --max-time 60 -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_DEPLOY_URL" > /dev/null
-          echo "Coolify redeploy requested for ${{ github.sha }}"
+          echo "Coolify UAT redeploy requested for ${{ github.sha }}"
