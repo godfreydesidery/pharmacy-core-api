@@ -131,5 +131,6 @@ exposed. Rotate as above, and also replace the secrets themselves:
 
 ### UAT server (Coolify)
 
-The same variables apply. Set the keys as environment variables of the `pharmacy-api` application in
-Coolify (project Pharmacy Core, environment uat), then redeploy it.
+The same variables apply. Set the keys as environment variables of the `pharmacy-api-uat`
+application in Coolify (project Pharmacy Core, environment uat), then redeploy it. In production
+the application is `pharmacy-api-prod`, with keys of its own. Names of each environment's resources: `pharmacy-core-docs/runbook/environments.md`.

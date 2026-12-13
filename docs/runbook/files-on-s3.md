@@ -141,8 +141,8 @@ PHARMACY_DB_MIGRATIONS_ENABLED=false JAVA_TOOL_OPTIONS="-Xmx384m" \
   --pharmacy.files.copy-local-to-s3=true --spring.main.web-application-type=none
 ```
 
-On the UAT server, run it inside the API's own container (Coolify's terminal for `pharmacy-api`,
-or `docker exec` on the host), which is the one with the `/data/files` volume. Give the second JVM
+On the UAT server, run it inside the API's own container (Coolify's terminal for `pharmacy-api-uat`,
+or `docker exec` on the host; `docker ps --filter label=coolify.environmentName=uat` finds it), which is the one with the `/data/files` volume. Give the second JVM
 its own `-Xmx`, because the container's `JAVA_TOOL_OPTIONS` assumes it is alone. The server has no
 task role, so use a dedicated IAM user for the move:
 
