@@ -1,0 +1,61 @@
+name: publish-image
+
+# Builds the API image once per commit on main and pushes it to GitHub's container registry:
+#   ghcr.io/godfreydesidery/pharmacy-core-api:<commit sha>   (immutable, what a deploy should pin)
+#   ghcr.io/godfreydesidery/pharmacy-core-api:main           (moves with main)
+# The UAT server (Coolify on EC2) pulls these images instead of building on the server, which has
+# too little memory for a Maven build next to the running apps.
+# Optional: when the repository secrets COOLIFY_UAT_DEPLOY_URL (the UAT resource's deploy webhook) and
+# COOLIFY_TOKEN (a Coolify API token) are set, Coolify redeploys UAT after the push.
+# Production is never deployed from here: see promote-production.yml.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-image-api
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/godfreydesidery/pharmacy-core-api
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the image tagged with the commit
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          provenance: true
+          sbom: true
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:main
+      - name: Ask Coolify to redeploy UAT (when configured)
+        env:
+          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_UAT_DEPLOY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$COOLIFY_DEPLOY_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then echo "Coolify webhook not configured; skipped."; exit 0; fi
+          curl -fsS --max-time 60 -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_DEPLOY_URL" > /dev/null
+          echo "Coolify UAT redeploy requested for ${{ github.sha }}"
