@@ -199,5 +199,5 @@ database as it stood just before that migration ran:
 ## UAT server (Coolify)
 
 The UAT server (`pharmacy-uat.davaghana.app`, Coolify on EC2) keeps `migrate-and-run`: one API
-container, migrating at start. Its start-up log carries the production-safety warning until it moves to
+container (`pharmacy-api-uat`), migrating at start. Its start-up log carries the production-safety warning until it moves to
 the same pre-deploy step.
