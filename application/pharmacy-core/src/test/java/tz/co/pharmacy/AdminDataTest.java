@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,7 @@ class AdminDataTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    code = "AD" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    code = "AD" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

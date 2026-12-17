@@ -41,7 +41,7 @@ class MoneyScenariosTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "MS" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "MS" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

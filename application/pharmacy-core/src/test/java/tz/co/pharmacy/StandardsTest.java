@@ -10,7 +10,6 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -55,7 +54,7 @@ class StandardsTest extends IntegrationTest {
   void pharmacy() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "ST" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "ST" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     tenantUid =
         root.post(

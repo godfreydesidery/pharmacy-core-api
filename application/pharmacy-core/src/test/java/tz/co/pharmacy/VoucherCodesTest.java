@@ -81,7 +81,7 @@ class VoucherCodesTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "VC" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "VC" + TestCodes.letters(4);
     adminEmail = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

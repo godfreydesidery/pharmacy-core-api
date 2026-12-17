@@ -66,7 +66,7 @@ class ReadModelsTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "RM" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "RM" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

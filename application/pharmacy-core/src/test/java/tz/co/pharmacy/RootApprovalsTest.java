@@ -3,7 +3,6 @@ package tz.co.pharmacy;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,7 +33,7 @@ class RootApprovalsTest extends IntegrationTest {
   void pharmacyUnderHold() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn(ROOT, "Root#Test2026"));
-    String code = "RA" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "RA" + TestCodes.letters(4);
     tenant =
         root.post(
                 "/api/v1/platform/tenants",

@@ -19,7 +19,7 @@ class TransformationsTest extends IntegrationTest {
   void transformations() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "TR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "TR" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(
@@ -156,7 +156,7 @@ class TransformationsTest extends IntegrationTest {
   void tillListsOpenableUnits() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "TB" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "TB" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

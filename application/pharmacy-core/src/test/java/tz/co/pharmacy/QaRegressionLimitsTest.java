@@ -3,7 +3,6 @@ package tz.co.pharmacy;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
-import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -124,7 +123,7 @@ class QaRegressionLimitsTest extends IntegrationTest {
             .expect(201)
             .string("$.data.token");
     Api root = anonymous.as(rootToken);
-    String code = "QB" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "QB" + TestCodes.letters(4);
     String tenant =
         root.post(
                 "/api/v1/platform/tenants",

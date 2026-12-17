@@ -100,7 +100,7 @@ class ErasureTimeoutTest extends IntegrationTest {
   /** A pharmacy with {@code slow} slow-to-delete customers, closed, its cooling-off over. */
   private String[] closedPharmacy(String prefix, int slow) {
     Api anonymous = api();
-    String code = prefix + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = prefix + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

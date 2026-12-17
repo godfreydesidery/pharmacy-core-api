@@ -56,7 +56,7 @@ class OperationsLeftoversTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "OL" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "OL" + TestCodes.letters(4);
     email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

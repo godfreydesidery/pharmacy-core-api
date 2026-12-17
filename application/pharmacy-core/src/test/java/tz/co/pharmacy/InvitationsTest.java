@@ -52,7 +52,7 @@ class InvitationsTest extends IntegrationTest {
   }
 
   private Response register(String adminEmail) {
-    String code = "IV" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "IV" + TestCodes.letters(4);
     return root.post(
             "/api/v1/platform/tenants",
             """
@@ -196,7 +196,7 @@ class InvitationsTest extends IntegrationTest {
     Api person = anonymous.as(anonymous.signIn(existing, "Mnazi#2026x-strong"));
 
     // Registering a second pharmacy for the same email, with another password.
-    String code = "IW" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "IW" + TestCodes.letters(4);
     Response second =
         root.post(
                 "/api/v1/platform/tenants",

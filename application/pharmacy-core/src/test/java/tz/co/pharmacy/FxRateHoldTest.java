@@ -73,7 +73,7 @@ class FxRateHoldTest extends IntegrationTest {
     USD_PER_TZS.set(null);
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "FH" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "FH" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

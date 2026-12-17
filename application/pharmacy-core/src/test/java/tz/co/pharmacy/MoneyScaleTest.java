@@ -32,7 +32,7 @@ class MoneyScaleTest extends IntegrationTest {
   void ugandanPharmacy() {
     Api anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "UG" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "UG" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post("/api/v1/platform/tenants", registration(code, email, "UG", "UGX"))
@@ -68,7 +68,7 @@ class MoneyScaleTest extends IntegrationTest {
     assertThat(Amounts.display("TZS", new BigDecimal("240000"))).isEqualTo("TZS 240,000.00");
 
     // The money columns keep 2 decimals: a 3-decimal base currency is refused.
-    String code = "KW" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "KW" + TestCodes.letters(4);
     Response kwd =
         root.post(
             "/api/v1/platform/tenants",

@@ -63,7 +63,7 @@ class SecurityLeftoversTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "SL" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "SL" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(
@@ -371,8 +371,7 @@ class SecurityLeftoversTest extends IntegrationTest {
         .post(
             "/api/v1/roles",
             "{\"code\":\"%s\",\"name\":\"%s\",\"permissions\":[%s]}"
-                .formatted(
-                    "R" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(), name, codes))
+                .formatted("R" + TestCodes.letters(6), name, codes))
         .expect(201)
         .string("$.data.uid");
   }

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -130,7 +129,7 @@ class PharmacistTransferPresetTest extends IntegrationTest {
   }
 
   private Api pharmacy(String prefix) {
-    String code = prefix + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = prefix + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

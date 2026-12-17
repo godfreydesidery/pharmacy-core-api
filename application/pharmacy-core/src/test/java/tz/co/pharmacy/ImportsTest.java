@@ -26,7 +26,7 @@ class ImportsTest extends IntegrationTest {
   void pharmacy() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "IM" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "IM" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

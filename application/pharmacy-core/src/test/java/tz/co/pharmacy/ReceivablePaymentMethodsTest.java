@@ -5,7 +5,6 @@ import static tz.co.pharmacy.support.Api.eventually;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,7 @@ class ReceivablePaymentMethodsTest extends IntegrationTest {
   void pharmacy() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "RP" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "RP" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

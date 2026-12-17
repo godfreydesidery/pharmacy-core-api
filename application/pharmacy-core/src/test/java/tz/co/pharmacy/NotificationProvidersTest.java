@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -85,7 +84,7 @@ class NotificationProvidersTest extends IntegrationTest {
     assertThat(platformTest.string("$.data.source")).isEqualTo("PLATFORM");
 
     // A new pharmacy: its welcome email goes through the platform's provider.
-    String code = "NP" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "NP" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(
@@ -195,7 +194,7 @@ class NotificationProvidersTest extends IntegrationTest {
 
     // Real messages (three new pharmacies' welcome emails) fail over to the backup...
     for (int i = 0; i < 3; i++) {
-      String code = "FO" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+      String code = "FO" + TestCodes.letters(4);
       String email = code.toLowerCase() + "@test.local";
       String tenant =
           root.post(

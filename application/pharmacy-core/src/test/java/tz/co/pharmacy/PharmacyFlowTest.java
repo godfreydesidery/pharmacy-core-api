@@ -25,7 +25,7 @@ class PharmacyFlowTest extends IntegrationTest {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
 
-    String suffix = UUID.randomUUID().toString().substring(0, 4).toUpperCase().replace("-", "");
+    String suffix = TestCodes.letters(4);
     Tenant afya = onboard(root, "AF" + suffix, "afya-" + suffix + "@test.local");
     Tenant tiba = onboard(root, "TB" + suffix, "tiba-" + suffix + "@test.local");
 

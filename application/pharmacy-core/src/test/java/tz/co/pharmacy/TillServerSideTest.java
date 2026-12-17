@@ -55,7 +55,7 @@ class TillServerSideTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "TS" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "TS" + TestCodes.letters(4);
     email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

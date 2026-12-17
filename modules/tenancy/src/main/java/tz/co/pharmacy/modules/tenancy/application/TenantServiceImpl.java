@@ -86,7 +86,7 @@ class TenantServiceImpl implements TenantService {
   @Transactional
   public TenantView register(RegisterTenantCommand command) {
     Checks.required(command, "tenant");
-    String code = Checks.code(command.code(), "code");
+    String code = PharmacyCodes.forNewPharmacy(command.code());
     String name = Checks.text(command.name(), "name", 120);
     String legalName = Checks.optionalText(command.legalName(), "legalName", 200);
     String country = country(command.country());
