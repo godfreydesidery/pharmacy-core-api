@@ -200,7 +200,7 @@ class PlanningTest extends IntegrationTest {
   private Tenant tenant(String prefix) {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = prefix + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = prefix + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

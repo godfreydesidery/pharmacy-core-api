@@ -80,7 +80,7 @@ class KeyringTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "KR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "KR" + TestCodes.letters(4);
     email = "kr." + UUID.randomUUID().toString().substring(0, 8) + "@test.local";
     tenant =
         root.post(

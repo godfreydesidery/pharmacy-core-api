@@ -9,7 +9,6 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,7 +47,7 @@ class ControlsStockTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "CS" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "CS" + TestCodes.letters(4);
     adminEmail = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

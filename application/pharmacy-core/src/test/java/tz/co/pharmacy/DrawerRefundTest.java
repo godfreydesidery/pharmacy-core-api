@@ -35,7 +35,7 @@ class DrawerRefundTest extends IntegrationTest {
   void pharmacy() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "DR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "DR" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     adminEmail = email;
     String tenant =

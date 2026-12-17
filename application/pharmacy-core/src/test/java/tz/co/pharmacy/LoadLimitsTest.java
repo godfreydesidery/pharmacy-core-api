@@ -82,7 +82,7 @@ class LoadLimitsTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    code = "LL" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT);
+    code = "LL" + TestCodes.letters(4);
     tenant = register(code);
     admin = anonymous.as(anonymous.signIn(email(code), "Mnazi#2026x-strong")).in(tenant, null);
     branch =
@@ -195,7 +195,7 @@ class LoadLimitsTest extends IntegrationTest {
     assertThat(reactions.getQueueCapacity()).isEqualTo(10_000);
     long before = reactions.getThreadPoolExecutor().getCompletedTaskCount();
     // A new pharmacy's reactions (its notices, the demo currencies) run after commit, here.
-    register("LR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT));
+    register("LR" + TestCodes.letters(4));
     eventually(() -> reactions.getThreadPoolExecutor().getCompletedTaskCount() > before);
   }
 

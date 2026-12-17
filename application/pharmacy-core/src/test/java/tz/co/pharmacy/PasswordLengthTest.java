@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
-import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +25,7 @@ class PasswordLengthTest extends IntegrationTest {
   void lengthFollowsTheFactors() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "PL" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "PL" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String register =
         """
@@ -99,7 +98,7 @@ class PasswordLengthTest extends IntegrationTest {
   void ownAndPharmacyNamesRefused() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "PN" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "PN" + TestCodes.letters(4);
     String email = "owner-" + code.toLowerCase() + "@test.local";
     String register =
         """

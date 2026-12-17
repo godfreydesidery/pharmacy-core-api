@@ -23,7 +23,7 @@ class ProductTrackingTest extends IntegrationTest {
   void trackingModes() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "EQ" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "EQ" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,7 +32,7 @@ class IdleSignOutTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "ID" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "ID" + TestCodes.letters(4);
     email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

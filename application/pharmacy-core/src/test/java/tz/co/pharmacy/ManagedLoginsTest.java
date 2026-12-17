@@ -30,7 +30,7 @@ class ManagedLoginsTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    code = "ML" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    code = "ML" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

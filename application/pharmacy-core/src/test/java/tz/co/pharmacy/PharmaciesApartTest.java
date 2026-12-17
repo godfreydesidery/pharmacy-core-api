@@ -79,7 +79,7 @@ class PharmaciesApartTest extends IntegrationTest {
   }
 
   private String register(String adminEmail) {
-    String code = "PA" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "PA" + TestCodes.letters(4);
     return root.post(
             "/api/v1/platform/tenants",
             """

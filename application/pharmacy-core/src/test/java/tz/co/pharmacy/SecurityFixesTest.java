@@ -38,7 +38,7 @@ class SecurityFixesTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "SF" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "SF" + TestCodes.letters(4);
     adminEmail = code.toLowerCase() + "@test.local";
     tenant = register(code, adminEmail);
     admin = anonymous.as(anonymous.signIn(adminEmail, "Mnazi#2026x-strong")).in(tenant, null);
@@ -195,7 +195,7 @@ class SecurityFixesTest extends IntegrationTest {
   @Test
   @DisplayName("M-16 adding an account that exists elsewhere sends an invitation instead")
   void existingAccountsAreInvited() {
-    String other = "SO" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String other = "SO" + TestCodes.letters(4);
     String otherEmail = other.toLowerCase() + "@test.local";
     String otherTenant = register(other, otherEmail);
     Api otherAdmin =
@@ -244,8 +244,7 @@ class SecurityFixesTest extends IntegrationTest {
     assertThat(ats).allMatch(at -> at != null && !at.isBlank());
 
     String otherEmail = "other" + UUID.randomUUID().toString().substring(0, 4) + "@test.local";
-    String other =
-        register("SO" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(), otherEmail);
+    String other = register("SO" + TestCodes.letters(4), otherEmail);
     Api otherAdmin =
         anonymous.as(anonymous.signIn(otherEmail, "Mnazi#2026x-strong")).in(other, null);
     String theirs = otherAdmin.get("/api/v1/audit?action=SIGN_IN&limit=50").expect(200).body();

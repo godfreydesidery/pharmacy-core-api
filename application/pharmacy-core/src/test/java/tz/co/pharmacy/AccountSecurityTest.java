@@ -47,7 +47,7 @@ class AccountSecurityTest extends IntegrationTest {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
     outbox = new Outbox(url, owner, ownerPassword);
-    String code = "AS" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "AS" + TestCodes.letters(4);
     email = "as." + UUID.randomUUID().toString().substring(0, 8) + "@test.local";
     tenant =
         root.post(
@@ -199,8 +199,7 @@ class AccountSecurityTest extends IntegrationTest {
              "timezone":"Africa/Dar_es_Salaam","headOffice":{"code":"HQ","name":"Head Office"},
              "admin":{"name":"Other","email":"%s","password":"Mnazi#2026x-strong"}}
             """
-                .formatted(
-                    "TK" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(), other))
+                .formatted("TK" + TestCodes.letters(4), other))
         .expect(201);
     person
         .post(
@@ -252,8 +251,7 @@ class AccountSecurityTest extends IntegrationTest {
              "timezone":"Africa/Dar_es_Salaam","headOffice":{"code":"HQ","name":"Head Office"},
              "admin":{"name":"Baraka","email":"%s","password":"Mnazi#2026x-strong"}}
             """
-                .formatted(
-                    "SC" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(), second))
+                .formatted("SC" + TestCodes.letters(4), second))
         .expect(201);
     Api other = anonymous.as(anonymous.signIn(second, "Mnazi#2026x-strong"));
     other.post("/api/v1/auth/phone", "{\"phone\":\"%s\"}".formatted(phone)).expect(202);

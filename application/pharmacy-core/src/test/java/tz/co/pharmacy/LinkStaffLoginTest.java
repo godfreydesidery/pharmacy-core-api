@@ -39,7 +39,7 @@ class LinkStaffLoginTest extends IntegrationTest {
   private Api person;
 
   private String pharmacy(String prefix, String adminEmail) {
-    String code = prefix + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = prefix + TestCodes.letters(4);
     return root.post(
             "/api/v1/platform/tenants",
             """

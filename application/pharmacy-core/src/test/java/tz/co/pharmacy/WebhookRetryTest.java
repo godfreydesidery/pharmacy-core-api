@@ -34,7 +34,7 @@ class WebhookRetryTest extends IntegrationTest {
   void retriedUntilDelivered() throws Exception {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "WR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "WR" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(
@@ -142,7 +142,7 @@ class WebhookRetryTest extends IntegrationTest {
   void hungSystemDoesNotBlockAnother() throws Exception {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "WB" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "WB" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

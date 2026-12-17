@@ -55,7 +55,7 @@ class PrivacyAndRecordsTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "PR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "PR" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     tenant =
         root.post(

@@ -64,7 +64,7 @@ class IntegrationsHardeningTest extends IntegrationTest {
 
   private Pharmacy pharmacy(Api root, String prefix) {
     Api anonymous = api();
-    String code = prefix + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = prefix + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(
@@ -197,7 +197,7 @@ class IntegrationsHardeningTest extends IntegrationTest {
     Api root = root();
     logOnly(root, "SMS");
     Pharmacy p = pharmacy(root, "SC");
-    String plan = "SMS" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String plan = "SMS" + TestCodes.letters(4);
     root.post(
             "/api/v1/platform/plans",
             """

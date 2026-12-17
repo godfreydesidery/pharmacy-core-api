@@ -65,7 +65,7 @@ class FiscalReceiptsTest extends IntegrationTest {
   void receiptAfterCommit() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "FR" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "FR" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

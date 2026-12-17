@@ -1,0 +1,126 @@
+# Words a new pharmacy's code may not use. The code is part of every staff login (juma@dawa), so it
+# must not be offensive, look like the platform's own, or use someone else's brand or trademark.
+#
+# One word per line, letters only, any case. Two kinds:
+#   WORD     refused only when it is the whole code (short words that sit inside innocent names:
+#            COCK in PEACOCK, NAZI in MNAZI, RAPE in GRAPE, DICK in DICKSON)
+#   *WORD    refused anywhere in the code (FUCK, GOOGLE, VODACOM)
+# A list can never be complete: only root admins register pharmacies, so a person still sees
+# every code. Add words here as they come up.
+
+# --- The platform's own words ------------------------------------------------------------------
+ADMIN
+ADMINISTRATOR
+API
+EMAIL
+HELP
+MAIL
+NONE
+NULL
+PHARMACY
+PLATFORM
+ROOT
+STAFF
+SUPPORT
+SYSTEM
+WWW
+
+# --- Abusive or offensive: English ---------------------------------------------------------------
+*FUCK
+*SHIT
+*CUNT
+*BITCH
+*WHORE
+*SLUT
+*NIGGER
+*NIGGA
+*FAGGOT
+*ASSHOLE
+*BASTARD
+*WANKER
+*PUSSY
+*PENIS
+*VAGINA
+*PORN
+*RETARD
+*HITLER
+ASS
+ARSE
+COCK
+DICK
+FAG
+NAZI
+RAPE
+SEX
+TWAT
+
+# --- Abusive or offensive: Swahili ---------------------------------------------------------------
+*KUTOMBA
+*TOMBA
+*MATAKO
+*MKUNDU
+*MSENGE
+*MALAYA
+*MSHENZI
+*MPUMBAVU
+*MJINGA
+*KISIMI
+KUMA
+MBOO
+SHOGA
+FALA
+MAVI
+
+# --- Brands and trademarks: technology -----------------------------------------------------------
+*GOOGLE
+*FACEBOOK
+*WHATSAPP
+*INSTAGRAM
+*TWITTER
+*TIKTOK
+*YOUTUBE
+*MICROSOFT
+*AMAZON
+*NETFLIX
+*PAYPAL
+*OPENAI
+*CHATGPT
+*ANTHROPIC
+APPLE
+META
+
+# --- Brands and trademarks: payments, telecoms and banks (Tanzania and region) -------------------
+*MPESA
+*VODACOM
+*AIRTEL
+*HALOTEL
+*SAFARICOM
+*SELCOM
+*MASTERCARD
+*AZAM
+*CRDB
+TIGO
+YAS
+TTCL
+VISA
+NMB
+NBC
+
+# --- Brands and trademarks: medicine makers and medicines ----------------------------------------
+*PFIZER
+*NOVARTIS
+*SANOFI
+*GLAXO
+*ASTRAZENECA
+*MODERNA
+*PANADOL
+BAYER
+ROCHE
+GSK
+
+# --- Regulators and public bodies (a pharmacy must not look official) ----------------------------
+*NHIF
+TRA
+TMDA
+PCT
+MOH

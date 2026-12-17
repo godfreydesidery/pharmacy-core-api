@@ -48,7 +48,7 @@ class AccountHardeningTest extends IntegrationTest {
   void pharmacy() {
     anonymous = api();
     root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "AH" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "AH" + TestCodes.letters(4);
     email = "ah." + UUID.randomUUID().toString().substring(0, 8) + "@test.local";
     tenant =
         root.post(

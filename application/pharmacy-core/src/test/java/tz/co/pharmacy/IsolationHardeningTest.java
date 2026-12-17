@@ -67,7 +67,7 @@ class IsolationHardeningTest extends IntegrationTest {
   private record Pharmacy(String uid, String code, String adminEmail, Api admin, String hq) {}
 
   private Pharmacy pharmacy(String prefix) {
-    String code = prefix + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = prefix + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root()

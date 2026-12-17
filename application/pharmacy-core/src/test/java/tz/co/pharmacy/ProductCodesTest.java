@@ -2,7 +2,6 @@ package tz.co.pharmacy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +26,7 @@ class ProductCodesTest extends IntegrationTest {
   }
 
   private Api pharmacy() {
-    String code = "PC" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "PC" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(

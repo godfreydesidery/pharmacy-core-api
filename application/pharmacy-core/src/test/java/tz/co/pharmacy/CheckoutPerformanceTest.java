@@ -54,7 +54,7 @@ class CheckoutPerformanceTest extends IntegrationTest {
   void pharmacy() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "CP" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "CP" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     tenant =
         UUID.fromString(

@@ -3,7 +3,6 @@ package tz.co.pharmacy;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -24,7 +23,7 @@ class ReceivableAccountRaceTest extends IntegrationTest {
   void firstEntriesAtOnce() {
     Api anonymous = api();
     Api root = anonymous.as(anonymous.signIn("root@test.local", "Root#Test2026"));
-    String code = "RA" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    String code = "RA" + TestCodes.letters(4);
     String email = code.toLowerCase() + "@test.local";
     String tenant =
         root.post(
