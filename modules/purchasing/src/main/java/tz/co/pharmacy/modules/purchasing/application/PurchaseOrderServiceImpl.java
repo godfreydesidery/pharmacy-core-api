@@ -1,5 +1,6 @@
 package tz.co.pharmacy.modules.purchasing.application;
 
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +29,10 @@ import tz.co.pharmacy.platform.persistence.Specs;
 @Service
 @RequiredArgsConstructor
 class PurchaseOrderServiceImpl implements PurchaseOrderService {
+
+  /** The statuses {@link PurchaseOrder#open()} accepts a receipt in. */
+  private static final Set<PurchaseOrderStatus> AWAITING_GOODS =
+      EnumSet.of(PurchaseOrderStatus.ORDERED, PurchaseOrderStatus.PARTIALLY_RECEIVED);
 
   private final PurchaseOrderRepository orders;
   private final PurchasingDirectory directory;
@@ -101,13 +106,19 @@ class PurchaseOrderServiceImpl implements PurchaseOrderService {
   @Override
   @Transactional(readOnly = true)
   public Page<PurchaseOrderView> list(
-      PurchaseOrderStatus status, UUID supplierUid, PageQuery query) {
+      PurchaseOrderStatus status,
+      UUID supplierUid,
+      boolean awaitingGoods,
+      String text,
+      PageQuery query) {
     UUID branch = ExecutionContext.requireBranch();
     return Keyset.page(
         orders,
         Specs.<PurchaseOrder>equal("branchUid", branch)
             .and(Specs.equal("status", status))
-            .and(Specs.equal("supplierUid", supplierUid)),
+            .and(Specs.equal("supplierUid", supplierUid))
+            .and(Specs.in("status", awaitingGoods ? AWAITING_GOODS : null))
+            .and(Specs.containsAny(text, "number", "supplierName")),
         query,
         PurchasingViews::order);
   }

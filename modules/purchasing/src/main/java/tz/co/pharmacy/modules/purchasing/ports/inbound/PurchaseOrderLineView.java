@@ -10,4 +10,6 @@ public record PurchaseOrderLineView(
     int quantity,
     int receivedQuantity,
     BigDecimal unitCost,
-    BigDecimal lineTotal) {}
+    BigDecimal lineTotal,
+    /* The product's pack size as it is now ("Box of 100"); null when it has none or was not asked. */
+    String packSize) {}

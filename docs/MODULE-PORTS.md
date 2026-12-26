@@ -455,9 +455,10 @@ interface Recipes { Optional<PackLink> packOf(UUID unit); List<PackLink> linksOf
 enum PurchaseOrderStatus { ORDERED, PARTIALLY_RECEIVED, RECEIVED, CANCELLED }
 record OrderLineCommand(UUID productUid, int quantity, BigDecimal unitCost) {}
 record CreatePurchaseOrderCommand(UUID supplierUid, LocalDate expectedDate, String note, List<OrderLineCommand> lines) {}
-record PurchaseOrderLineView(UUID uid, UUID productUid, String productName, int quantity, int receivedQuantity, BigDecimal unitCost, BigDecimal lineTotal) {}
+record PurchaseOrderLineView(UUID uid, UUID productUid, String productName, int quantity, int receivedQuantity, BigDecimal unitCost, BigDecimal lineTotal, String packSize) {}
 record PurchaseOrderView(UUID uid, String number, UUID branchUid, UUID supplierUid, String supplierName, PurchaseOrderStatus status,
-                         LocalDate expectedDate, String note, BigDecimal total, List<PurchaseOrderLineView> lines, Instant createdAt, String createdBy) {}
+                         LocalDate expectedDate, String note, BigDecimal total, List<PurchaseOrderLineView> lines, Instant createdAt, String createdBy,
+                         String currency, BigDecimal exchangeRate, BigDecimal baseTotal, String createdByName) {}
 record ReceiptLineCommand(UUID productUid, String batchNumber, LocalDate expiryDate, int quantity, BigDecimal unitCost) {}
 record RecordReceiptCommand(UUID purchaseOrderUid, UUID supplierUid, String supplierInvoiceNumber, String note, List<ReceiptLineCommand> lines) {}
 record ReceiptLineView(UUID productUid, String productName, String batchNumber, LocalDate expiryDate, int quantity, BigDecimal unitCost, BigDecimal lineTotal) {}
@@ -468,7 +469,7 @@ interface PurchaseOrderService {     // current branch
   PurchaseOrderView create(CreatePurchaseOrderCommand c);   // number PO-<branchCode>-000001 (branch code via ports.outbound.PurchasingDirectory)
   PurchaseOrderView cancel(UUID uid, String reason);        // 422 not_cancellable unless ORDERED
   Optional<PurchaseOrderView> find(UUID uid);
-  Page<PurchaseOrderView> list(PurchaseOrderStatus status, UUID supplierUid, PageQuery query);
+  Page<PurchaseOrderView> list(PurchaseOrderStatus status, UUID supplierUid, boolean awaitingGoods, String text, PageQuery query);   // awaitingGoods: ORDERED or PARTIALLY_RECEIVED; text: part of the number or supplier name
 }
 interface GoodsReceiptService {      // current branch
   GoodsReceiptView record(RecordReceiptCommand c);   // validates the PO (same branch and supplier, not CANCELLED/RECEIVED, quantity ≤ outstanding: 422 over_receipt); updates the PO; GRN-<branchCode>-000001; publishes goods.received

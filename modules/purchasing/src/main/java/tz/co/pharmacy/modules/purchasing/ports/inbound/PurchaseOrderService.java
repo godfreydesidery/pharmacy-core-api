@@ -16,5 +16,15 @@ public interface PurchaseOrderService {
 
   Optional<PurchaseOrderView> find(UUID uid);
 
-  Page<PurchaseOrderView> list(PurchaseOrderStatus status, UUID supplierUid, PageQuery query);
+  /**
+   * Newest first. {@code awaitingGoods} true keeps only the orders goods can still be received
+   * against (ORDERED or PARTIALLY_RECEIVED); {@code text} is part of the order's number or of the
+   * supplier's name, in any case. A null or blank filter is no restriction.
+   */
+  Page<PurchaseOrderView> list(
+      PurchaseOrderStatus status,
+      UUID supplierUid,
+      boolean awaitingGoods,
+      String text,
+      PageQuery query);
 }

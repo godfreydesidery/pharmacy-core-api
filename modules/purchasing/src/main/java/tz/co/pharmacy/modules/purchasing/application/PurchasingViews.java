@@ -53,13 +53,15 @@ final class PurchasingViews {
                         line.getQuantity(),
                         line.getReceivedQuantity(),
                         line.getUnitCost(),
-                        line.getLineTotal()))
+                        line.getLineTotal(),
+                        null))
             .toList(),
         order.getCreatedAt(),
         order.getCreatedBy(),
         order.getCurrency(),
         order.getExchangeRate().stripTrailingZeros(),
-        order.getBaseTotal());
+        order.getBaseTotal(),
+        null);
   }
 
   static GoodsReceiptView receipt(GoodsReceipt receipt) {
