@@ -3,6 +3,7 @@ package tz.co.pharmacy.delivery.api.v1.purchasing;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import tz.co.pharmacy.delivery.api.Access;
 import tz.co.pharmacy.delivery.api.AccessScope;
 import tz.co.pharmacy.delivery.api.ApiResponse;
 import tz.co.pharmacy.delivery.api.Pages;
+import tz.co.pharmacy.modules.access.ports.inbound.UserAdministration;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.CreatePurchaseOrderCommand;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.OrderLineCommand;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.PurchaseOrderService;
@@ -34,20 +36,28 @@ import tz.co.pharmacy.platform.kernel.Refusal;
 public class PurchaseOrderHandler {
 
   private final PurchaseOrderService purchaseOrders;
+  private final UserAdministration people;
 
   @GetMapping
   @Access(scope = AccessScope.BRANCH, permission = "purchasing.view")
   public ApiResponse<Page<PurchaseOrderView>> list(
       @RequestParam(required = false) String status,
       @RequestParam(required = false) UUID supplierUid,
+      @RequestParam(defaultValue = "false") boolean awaitingGoods,
+      @RequestParam(required = false) String q,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) Integer limit) {
     PurchaseOrderStatus orderStatus =
         status == null || status.isBlank()
             ? null
             : Checks.oneOf(PurchaseOrderStatus.class, status, "status");
+    Page<PurchaseOrderView> page =
+        purchaseOrders.list(orderStatus, supplierUid, awaitingGoods, q, Pages.of(cursor, limit));
+    Map<String, String> names =
+        people.displayNames(
+            page.items().stream().map(PurchaseOrderView::createdBy).distinct().toList());
     return ApiResponse.ok(
-        purchaseOrders.list(orderStatus, supplierUid, Pages.of(cursor, limit)),
+        page.map(order -> order.placedBy(names.get(order.createdBy()))),
         "Purchase orders retrieved");
   }
 
@@ -55,10 +65,11 @@ public class PurchaseOrderHandler {
   @Access(scope = AccessScope.BRANCH, permission = "purchasing.view")
   public ApiResponse<PurchaseOrderView> get(@PathVariable UUID purchaseOrderUid) {
     return ApiResponse.ok(
-        purchaseOrders
-            .find(purchaseOrderUid)
-            .orElseThrow(
-                () -> Refusal.notFound("purchase_order_not_found", "No such purchase order.")),
+        named(
+            purchaseOrders
+                .find(purchaseOrderUid)
+                .orElseThrow(
+                    () -> Refusal.notFound("purchase_order_not_found", "No such purchase order."))),
         "Purchase order retrieved");
   }
 
@@ -78,14 +89,15 @@ public class PurchaseOrderHandler {
                             line.unitCost()))
                 .toList();
     return ApiResponse.created(
-        purchaseOrders.create(
-            new CreatePurchaseOrderCommand(
-                body.supplierUid(),
-                body.expectedDate(),
-                body.note(),
-                lines,
-                body.currency(),
-                body.exchangeRate())),
+        named(
+            purchaseOrders.create(
+                new CreatePurchaseOrderCommand(
+                    body.supplierUid(),
+                    body.expectedDate(),
+                    body.note(),
+                    lines,
+                    body.currency(),
+                    body.exchangeRate()))),
         "Purchase order created");
   }
 
@@ -94,8 +106,13 @@ public class PurchaseOrderHandler {
   public ApiResponse<PurchaseOrderView> cancel(
       @PathVariable UUID purchaseOrderUid, @RequestBody(required = false) CancelRequest body) {
     return ApiResponse.ok(
-        purchaseOrders.cancel(purchaseOrderUid, body == null ? null : body.reason()),
+        named(purchaseOrders.cancel(purchaseOrderUid, body == null ? null : body.reason())),
         "Purchase order cancelled");
+  }
+
+  /** The order with the name of who placed it, for its printed copy. */
+  private PurchaseOrderView named(PurchaseOrderView order) {
+    return order.placedBy(people.displayNames(List.of(order.createdBy())).get(order.createdBy()));
   }
 
   public record CreatePurchaseOrderRequest(

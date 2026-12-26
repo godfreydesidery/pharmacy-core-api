@@ -21,4 +21,30 @@ public record PurchaseOrderView(
     String createdBy,
     String currency,
     BigDecimal exchangeRate,
-    BigDecimal baseTotal) {}
+    BigDecimal baseTotal,
+    /* Who placed it, by name; their sign-in (createdBy) until a caller that knows names gives it. */
+    String createdByName) {
+
+  /** This order, naming who placed it; unchanged when the name is not known. */
+  public PurchaseOrderView placedBy(String name) {
+    return name == null
+        ? this
+        : new PurchaseOrderView(
+            uid,
+            number,
+            branchUid,
+            supplierUid,
+            supplierName,
+            status,
+            expectedDate,
+            note,
+            total,
+            lines,
+            createdAt,
+            createdBy,
+            currency,
+            exchangeRate,
+            baseTotal,
+            name);
+  }
+}

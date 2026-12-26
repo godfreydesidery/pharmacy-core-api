@@ -12434,6 +12434,9 @@
           "createdBy" : {
             "type" : "string"
           },
+          "createdByName" : {
+            "type" : "string"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -32315,6 +32318,21 @@
           "required" : false,
           "schema" : {
             "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "awaitingGoods",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
             "type" : "string"
           }
         }, {
