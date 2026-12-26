@@ -12393,6 +12393,9 @@
           "lineTotal" : {
             "type" : "number"
           },
+          "packSize" : {
+            "type" : "string"
+          },
           "productName" : {
             "type" : "string"
           },

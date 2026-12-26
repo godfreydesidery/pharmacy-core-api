@@ -53,7 +53,8 @@ final class PurchasingViews {
                         line.getQuantity(),
                         line.getReceivedQuantity(),
                         line.getUnitCost(),
-                        line.getLineTotal()))
+                        line.getLineTotal(),
+                        null))
             .toList(),
         order.getCreatedAt(),
         order.getCreatedBy(),

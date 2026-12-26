@@ -53,7 +53,7 @@ class ReceiveAgainstOrderTest extends IntegrationTest {
                 "/api/v1/products",
                 """
                 {"name":"Paracetamol 500mg","genericName":"Paracetamol","dosageForm":"TABLET",
-                 "schedule":"OTC","sellingPrice":200,"costPrice":100,"taxRatePercent":0}
+                 "packSize":"Box of 100","schedule":"OTC","sellingPrice":200,"costPrice":100,"taxRatePercent":0}
                 """)
             .expect(201)
             .string("$.data.uid");
@@ -118,6 +118,14 @@ class ReceiveAgainstOrderTest extends IntegrationTest {
             .json()
             .read("$.data.items[*].createdByName");
     assertThat(listed).containsExactly("Admin");
+  }
+
+  @Test
+  @DisplayName("an order's lines carry their products' pack size, for its printed copy")
+  void givesPackSizes() {
+    Response placed = order(kariakoo, 10);
+    assertThat(placed.string("$.data.lines[0].packSize")).isEqualTo("Box of 100");
+    assertThat(read(placed).string("$.data.lines[0].packSize")).isEqualTo("Box of 100");
   }
 
   private String supplier(String name) {

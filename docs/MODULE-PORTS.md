@@ -455,7 +455,7 @@ interface Recipes { Optional<PackLink> packOf(UUID unit); List<PackLink> linksOf
 enum PurchaseOrderStatus { ORDERED, PARTIALLY_RECEIVED, RECEIVED, CANCELLED }
 record OrderLineCommand(UUID productUid, int quantity, BigDecimal unitCost) {}
 record CreatePurchaseOrderCommand(UUID supplierUid, LocalDate expectedDate, String note, List<OrderLineCommand> lines) {}
-record PurchaseOrderLineView(UUID uid, UUID productUid, String productName, int quantity, int receivedQuantity, BigDecimal unitCost, BigDecimal lineTotal) {}
+record PurchaseOrderLineView(UUID uid, UUID productUid, String productName, int quantity, int receivedQuantity, BigDecimal unitCost, BigDecimal lineTotal, String packSize) {}
 record PurchaseOrderView(UUID uid, String number, UUID branchUid, UUID supplierUid, String supplierName, PurchaseOrderStatus status,
                          LocalDate expectedDate, String note, BigDecimal total, List<PurchaseOrderLineView> lines, Instant createdAt, String createdBy,
                          String currency, BigDecimal exchangeRate, BigDecimal baseTotal, String createdByName) {}

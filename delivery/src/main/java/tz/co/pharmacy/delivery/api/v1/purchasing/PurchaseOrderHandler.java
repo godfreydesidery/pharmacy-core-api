@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,8 +21,11 @@ import tz.co.pharmacy.delivery.api.AccessScope;
 import tz.co.pharmacy.delivery.api.ApiResponse;
 import tz.co.pharmacy.delivery.api.Pages;
 import tz.co.pharmacy.modules.access.ports.inbound.UserAdministration;
+import tz.co.pharmacy.modules.catalogue.ports.inbound.CatalogueService;
+import tz.co.pharmacy.modules.catalogue.ports.inbound.ProductView;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.CreatePurchaseOrderCommand;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.OrderLineCommand;
+import tz.co.pharmacy.modules.purchasing.ports.inbound.PurchaseOrderLineView;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.PurchaseOrderService;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.PurchaseOrderStatus;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.PurchaseOrderView;
@@ -37,6 +41,7 @@ public class PurchaseOrderHandler {
 
   private final PurchaseOrderService purchaseOrders;
   private final UserAdministration people;
+  private final CatalogueService catalogue;
 
   @GetMapping
   @Access(scope = AccessScope.BRANCH, permission = "purchasing.view")
@@ -65,7 +70,7 @@ public class PurchaseOrderHandler {
   @Access(scope = AccessScope.BRANCH, permission = "purchasing.view")
   public ApiResponse<PurchaseOrderView> get(@PathVariable UUID purchaseOrderUid) {
     return ApiResponse.ok(
-        named(
+        forPrint(
             purchaseOrders
                 .find(purchaseOrderUid)
                 .orElseThrow(
@@ -89,7 +94,7 @@ public class PurchaseOrderHandler {
                             line.unitCost()))
                 .toList();
     return ApiResponse.created(
-        named(
+        forPrint(
             purchaseOrders.create(
                 new CreatePurchaseOrderCommand(
                     body.supplierUid(),
@@ -106,13 +111,21 @@ public class PurchaseOrderHandler {
   public ApiResponse<PurchaseOrderView> cancel(
       @PathVariable UUID purchaseOrderUid, @RequestBody(required = false) CancelRequest body) {
     return ApiResponse.ok(
-        named(purchaseOrders.cancel(purchaseOrderUid, body == null ? null : body.reason())),
+        forPrint(purchaseOrders.cancel(purchaseOrderUid, body == null ? null : body.reason())),
         "Purchase order cancelled");
   }
 
-  /** The order with the name of who placed it, for its printed copy. */
-  private PurchaseOrderView named(PurchaseOrderView order) {
-    return order.placedBy(people.displayNames(List.of(order.createdBy())).get(order.createdBy()));
+  /** The order with the name of who placed it and its products' pack sizes, as it is printed. */
+  private PurchaseOrderView forPrint(PurchaseOrderView order) {
+    Map<UUID, String> packSizes =
+        catalogue
+            .products(order.lines().stream().map(PurchaseOrderLineView::productUid).toList())
+            .stream()
+            .filter(product -> product.packSize() != null)
+            .collect(Collectors.toMap(ProductView::uid, ProductView::packSize));
+    return order
+        .placedBy(people.displayNames(List.of(order.createdBy())).get(order.createdBy()))
+        .packedIn(packSizes);
   }
 
   public record CreatePurchaseOrderRequest(
