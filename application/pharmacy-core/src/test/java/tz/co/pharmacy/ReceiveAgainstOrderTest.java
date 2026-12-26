@@ -112,12 +112,6 @@ class ReceiveAgainstOrderTest extends IntegrationTest {
     assertThat(placed.string("$.data.createdByName")).isEqualTo("Admin");
     assertThat(read(placed).string("$.data.createdByName")).isEqualTo("Admin");
     assertThat(read(placed).string("$.data.createdBy")).endsWith("@test.local");
-    List<String> listed =
-        till.get("/api/v1/purchase-orders")
-            .expect(200)
-            .json()
-            .read("$.data.items[*].createdByName");
-    assertThat(listed).containsExactly("Admin");
   }
 
   @Test

@@ -56,13 +56,9 @@ public class PurchaseOrderHandler {
         status == null || status.isBlank()
             ? null
             : Checks.oneOf(PurchaseOrderStatus.class, status, "status");
-    Page<PurchaseOrderView> page =
-        purchaseOrders.list(orderStatus, supplierUid, awaitingGoods, q, Pages.of(cursor, limit));
-    Map<String, String> names =
-        people.displayNames(
-            page.items().stream().map(PurchaseOrderView::createdBy).distinct().toList());
+    // Without names and pack sizes: the list shows neither, and looking them up costs round trips.
     return ApiResponse.ok(
-        page.map(order -> order.placedBy(names.get(order.createdBy()))),
+        purchaseOrders.list(orderStatus, supplierUid, awaitingGoods, q, Pages.of(cursor, limit)),
         "Purchase orders retrieved");
   }
 

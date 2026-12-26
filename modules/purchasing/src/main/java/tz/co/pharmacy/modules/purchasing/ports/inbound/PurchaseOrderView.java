@@ -23,30 +23,28 @@ public record PurchaseOrderView(
     String currency,
     BigDecimal exchangeRate,
     BigDecimal baseTotal,
-    /* Who placed it, by name; their sign-in (createdBy) until a caller that knows names gives it. */
+    /* Who placed it, by name (their sign-in when it is not known); null on the orders of a list. */
     String createdByName) {
 
-  /** This order, naming who placed it; unchanged when the name is not known. */
+  /** This order, naming who placed it: by their sign-in when {@code name} is null. */
   public PurchaseOrderView placedBy(String name) {
-    return name == null
-        ? this
-        : new PurchaseOrderView(
-            uid,
-            number,
-            branchUid,
-            supplierUid,
-            supplierName,
-            status,
-            expectedDate,
-            note,
-            total,
-            lines,
-            createdAt,
-            createdBy,
-            currency,
-            exchangeRate,
-            baseTotal,
-            name);
+    return new PurchaseOrderView(
+        uid,
+        number,
+        branchUid,
+        supplierUid,
+        supplierName,
+        status,
+        expectedDate,
+        note,
+        total,
+        lines,
+        createdAt,
+        createdBy,
+        currency,
+        exchangeRate,
+        baseTotal,
+        name == null ? createdBy : name);
   }
 
   /** This order, its lines with their products' pack sizes, by product. */

@@ -61,7 +61,7 @@ final class PurchasingViews {
         order.getCurrency(),
         order.getExchangeRate().stripTrailingZeros(),
         order.getBaseTotal(),
-        order.getCreatedBy());
+        null);
   }
 
   static GoodsReceiptView receipt(GoodsReceipt receipt) {
