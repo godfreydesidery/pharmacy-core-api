@@ -3,6 +3,7 @@ package tz.co.pharmacy.modules.purchasing.ports.inbound;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -31,4 +32,75 @@ public record GoodsReceiptView(
     BigDecimal vatTotal,
     BigDecimal baseVatTotal,
     int noCostLines,
-    int noCostQuantity) {}
+    int noCostQuantity,
+    /* Who received the goods, by name (their sign-in when it is not known); null on a list. */
+    String createdByName) {
+
+  /** This receipt, naming who received the goods: by their sign-in when {@code name} is null. */
+  public GoodsReceiptView receivedBy(String name) {
+    return new GoodsReceiptView(
+        uid,
+        number,
+        branchUid,
+        purchaseOrderUid,
+        purchaseOrderNumber,
+        supplierUid,
+        supplierName,
+        supplierInvoiceNumber,
+        note,
+        total,
+        lines,
+        createdAt,
+        createdBy,
+        currency,
+        exchangeRate,
+        baseTotal,
+        vatTotal,
+        baseVatTotal,
+        noCostLines,
+        noCostQuantity,
+        name == null ? createdBy : name);
+  }
+
+  /** This receipt, its lines with the quantity its order asked for, by product. */
+  public GoodsReceiptView ordered(Map<UUID, Integer> ordered) {
+    return new GoodsReceiptView(
+        uid,
+        number,
+        branchUid,
+        purchaseOrderUid,
+        purchaseOrderNumber,
+        supplierUid,
+        supplierName,
+        supplierInvoiceNumber,
+        note,
+        total,
+        lines.stream()
+            .map(
+                line ->
+                    new ReceiptLineView(
+                        line.productUid(),
+                        line.productName(),
+                        line.batchNumber(),
+                        line.expiryDate(),
+                        line.quantity(),
+                        line.unitCost(),
+                        line.lineTotal(),
+                        line.baseUnitCost(),
+                        line.baseValue(),
+                        line.serialNumbers(),
+                        line.noCost(),
+                        ordered.get(line.productUid())))
+            .toList(),
+        createdAt,
+        createdBy,
+        currency,
+        exchangeRate,
+        baseTotal,
+        vatTotal,
+        baseVatTotal,
+        noCostLines,
+        noCostQuantity,
+        createdByName);
+  }
+}

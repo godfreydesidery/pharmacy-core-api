@@ -469,12 +469,12 @@ interface PurchaseOrderService {     // current branch
   PurchaseOrderView create(CreatePurchaseOrderCommand c);   // number PO-<branchCode>-000001 (branch code via ports.outbound.PurchasingDirectory)
   PurchaseOrderView cancel(UUID uid, String reason);        // 422 not_cancellable unless ORDERED
   Optional<PurchaseOrderView> find(UUID uid);
-  Page<PurchaseOrderView> list(PurchaseOrderStatus status, UUID supplierUid, boolean awaitingGoods, String text, PageQuery query);   // awaitingGoods: ORDERED or PARTIALLY_RECEIVED; text: part of the number or supplier name
+  Page<PurchaseOrderView> list(PurchaseOrderStatus status, UUID supplierUid, boolean awaitingGoods, String text, boolean recent, LocalDate from, LocalDate to, PageQuery query);   // awaitingGoods: ORDERED or PARTIALLY_RECEIVED; text: part of the number or supplier name
 }
 interface GoodsReceiptService {      // current branch
   GoodsReceiptView record(RecordReceiptCommand c);   // validates the PO (same branch and supplier, not CANCELLED/RECEIVED, quantity ≤ outstanding: 422 over_receipt); updates the PO; GRN-<branchCode>-000001; publishes goods.received
   Optional<GoodsReceiptView> find(UUID uid);
-  Page<GoodsReceiptView> list(UUID supplierUid, PageQuery query);
+  Page<GoodsReceiptView> list(UUID supplierUid, boolean recent, LocalDate from, LocalDate to, PageQuery query);
   BigDecimal purchasesTotal(Set<UUID> branchUids, LocalDate from, LocalDate to);   // by receipt date (UTC)
 }
 // ports.outbound
@@ -498,6 +498,23 @@ Batch 9a (input VAT, STD-2; purchasing V7):
 //   in older events: none). purchasesTotal (and the reporting purchase fact) exclude the input VAT.
 // ports.outbound: PurchasingDirectory += default boolean vatRegistered().
 // Not yet: a supplier return does not reverse the input VAT of the goods sent back (a debit note); verify.
+```
+
+Everyday lists, history and supplier price lists (owner, 27 Dec 2026; purchasing V13 supplier_prices):
+```java
+// PurchaseOrderService.list / GoodsReceiptService.list: recent = the everyday list. Orders: without CANCELLED, and
+//   without RECEIVED ones whose last goods came in over 12 hours ago. Receipts: the last 12 hours. A filter only:
+//   nothing is deleted. from, to: the pharmacy's own whole days (created_at); 422 invalid_period.
+// GoodsReceiptView += String createdByName; ReceiptLineView += Integer orderedQuantity (both null on a list)
+record SupplierPriceView(UUID uid, UUID supplierUid, UUID productUid, String productName, String sku, String packSize,
+                         BigDecimal unitCost, Instant updatedAt, String updatedBy) {}
+interface SupplierPrices {          // the current pharmacy; one price per supplier and product, in the base currency
+  Page<SupplierPriceView> list(UUID supplierUid, String text, Collection<UUID> productUids, PageQuery query);
+  SupplierPriceView set(UUID supplierUid, UUID productUid, BigDecimal unitCost);   // audited: SUPPLIER_PRICE_CHANGED
+  void remove(UUID supplierUid, UUID productUid);                                  // audited: SUPPLIER_PRICE_REMOVED
+}
+// GET /suppliers/{uid}/prices (purchasing.view), PUT and DELETE /suppliers/{uid}/prices/{productUid} (purchasing.manage)
+// ReorderSuggestions: a product's cost is its supplier's listed price, else its last goods' cost, else its cost price.
 ```
 
 ## receiving (`tz.co.pharmacy.application.receiving`, application service)

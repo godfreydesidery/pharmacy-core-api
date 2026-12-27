@@ -1,5 +1,7 @@
 package tz.co.pharmacy.modules.purchasing.application;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -7,8 +9,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tz.co.pharmacy.modules.purchasing.domain.GoodsReceipt;
 import tz.co.pharmacy.modules.purchasing.domain.PurchaseOrder;
 import tz.co.pharmacy.modules.purchasing.persistence.PurchaseOrderRepository;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.CreatePurchaseOrderCommand;
@@ -36,6 +40,7 @@ class PurchaseOrderServiceImpl implements PurchaseOrderService {
 
   private final PurchaseOrderRepository orders;
   private final PurchasingDirectory directory;
+  private final ListPeriods periods;
   private final DocumentNumbers documentNumbers;
   private final tz.co.pharmacy.modules.purchasing.ports.outbound.PurchasingCurrencies currencies;
 
@@ -110,17 +115,42 @@ class PurchaseOrderServiceImpl implements PurchaseOrderService {
       UUID supplierUid,
       boolean awaitingGoods,
       String text,
+      boolean recent,
+      LocalDate from,
+      LocalDate to,
       PageQuery query) {
     UUID branch = ExecutionContext.requireBranch();
+    ListPeriods.Period period = periods.of(from, to);
     return Keyset.page(
         orders,
         Specs.<PurchaseOrder>equal("branchUid", branch)
             .and(Specs.equal("status", status))
             .and(Specs.equal("supplierUid", supplierUid))
             .and(Specs.in("status", awaitingGoods ? AWAITING_GOODS : null))
+            .and(recent ? everyday(ListPeriods.recentSince()) : Specs.all())
+            .and(Specs.atLeast("createdAt", period.from()))
+            .and(Specs.before("createdAt", period.before()))
             .and(Specs.containsAny(text, "number", "supplierName")),
         query,
         PurchasingViews::order);
+  }
+
+  /** Awaiting goods, or received in full with goods that came in since {@code since}. */
+  private static Specification<PurchaseOrder> everyday(Instant since) {
+    return (root, query, cb) -> {
+      var goods = query.subquery(UUID.class);
+      var receipt = goods.from(GoodsReceipt.class);
+      goods
+          .select(receipt.get("purchaseOrderUid"))
+          .where(
+              cb.isNotNull(receipt.get("purchaseOrderUid")),
+              cb.greaterThanOrEqualTo(receipt.get("createdAt"), since));
+      return cb.or(
+          root.get("status").in(AWAITING_GOODS),
+          cb.and(
+              cb.equal(root.get("status"), PurchaseOrderStatus.RECEIVED),
+              root.get("uid").in(goods)));
+    };
   }
 
   private PurchaseOrder ofBranch(Optional<PurchaseOrder> order) {

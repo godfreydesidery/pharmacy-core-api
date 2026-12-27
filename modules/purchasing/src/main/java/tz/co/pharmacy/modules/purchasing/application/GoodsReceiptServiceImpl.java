@@ -46,6 +46,7 @@ class GoodsReceiptServiceImpl implements GoodsReceiptService {
   private final DomainEventPublisher events;
   private final tz.co.pharmacy.modules.purchasing.ports.outbound.PurchasingCurrencies currencies;
   private final TenantCalendar calendar;
+  private final ListPeriods periods;
 
   @Override
   @Transactional
@@ -174,7 +175,26 @@ class GoodsReceiptServiceImpl implements GoodsReceiptService {
     return receipts
         .findByUid(uid)
         .filter(receipt -> receipt.getBranchUid().equals(branch))
-        .map(PurchasingViews::receipt);
+        .map(PurchasingViews::receipt)
+        .map(this::againstOrder);
+  }
+
+  /** The receipt with the quantities its order asked for. */
+  private GoodsReceiptView againstOrder(GoodsReceiptView receipt) {
+    if (receipt.purchaseOrderUid() == null) {
+      return receipt;
+    }
+    Map<UUID, Integer> ordered = new HashMap<>();
+    orders
+        .findByUid(receipt.purchaseOrderUid())
+        .ifPresent(
+            order ->
+                order
+                    .getLines()
+                    .forEach(
+                        line ->
+                            ordered.merge(line.getProductUid(), line.getQuantity(), Integer::sum)));
+    return receipt.ordered(ordered);
   }
 
   @Override
@@ -188,11 +208,17 @@ class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
   @Override
   @Transactional(readOnly = true)
-  public Page<GoodsReceiptView> list(UUID supplierUid, PageQuery query) {
+  public Page<GoodsReceiptView> list(
+      UUID supplierUid, boolean recent, LocalDate from, LocalDate to, PageQuery query) {
     UUID branch = ExecutionContext.requireBranch();
+    ListPeriods.Period period = periods.of(from, to);
     return Keyset.page(
         receipts,
-        Specs.<GoodsReceipt>equal("branchUid", branch).and(Specs.equal("supplierUid", supplierUid)),
+        Specs.<GoodsReceipt>equal("branchUid", branch)
+            .and(Specs.equal("supplierUid", supplierUid))
+            .and(Specs.atLeast("createdAt", recent ? ListPeriods.recentSince() : null))
+            .and(Specs.atLeast("createdAt", period.from()))
+            .and(Specs.before("createdAt", period.before())),
         query,
         PurchasingViews::receipt);
   }

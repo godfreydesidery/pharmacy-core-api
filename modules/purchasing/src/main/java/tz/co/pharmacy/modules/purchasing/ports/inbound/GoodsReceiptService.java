@@ -18,9 +18,16 @@ public interface GoodsReceiptService {
    */
   GoodsReceiptView record(RecordReceiptCommand command);
 
+  /** With what its order asked for of each product, when it was received against one. */
   Optional<GoodsReceiptView> find(UUID uid);
 
-  Page<GoodsReceiptView> list(UUID supplierUid, PageQuery query);
+  /**
+   * Newest first. {@code recent} true is the everyday list: goods received in the last 12 hours.
+   * {@code from} and {@code to} are the days they were received, both whole, in the pharmacy's time
+   * zone; 422 invalid_period. A null filter is no restriction.
+   */
+  Page<GoodsReceiptView> list(
+      UUID supplierUid, boolean recent, LocalDate from, LocalDate to, PageQuery query);
 
   /**
    * The total received at the branches (null = all) from {@code from} to {@code to}: the pharmacy's
