@@ -90,7 +90,8 @@ final class PurchasingViews {
                         baseUnitCost(line.getUnitCost(), receipt.getExchangeRate()),
                         baseValue(line.getLineTotal(), receipt.getExchangeRate()),
                         line.getSerialNumbers(),
-                        line.getUnitCost().signum() == 0))
+                        line.getUnitCost().signum() == 0,
+                        null))
             .toList(),
         receipt.getCreatedAt(),
         receipt.getCreatedBy(),
@@ -103,6 +104,7 @@ final class PurchasingViews {
         receipt.getLines().stream()
             .filter(line -> line.getUnitCost().signum() == 0)
             .mapToInt(line -> line.getQuantity())
-            .sum());
+            .sum(),
+        null);
   }
 }

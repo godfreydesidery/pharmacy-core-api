@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,6 +21,7 @@ import tz.co.pharmacy.delivery.api.AccessScope;
 import tz.co.pharmacy.delivery.api.ApiResponse;
 import tz.co.pharmacy.delivery.api.Idempotent;
 import tz.co.pharmacy.delivery.api.Pages;
+import tz.co.pharmacy.modules.access.ports.inbound.UserAdministration;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.GoodsReceiptService;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.GoodsReceiptView;
 import tz.co.pharmacy.modules.purchasing.ports.inbound.ReceiptLineCommand;
@@ -35,25 +37,38 @@ public class GoodsReceiptHandler {
 
   private final GoodsReceiptService goodsReceipts;
   private final Receiving receiving;
+  private final UserAdministration people;
 
+  /**
+   * {@code recent=true} is the everyday list: goods received in the last 12 hours. {@code from} and
+   * {@code to} are the days they were received.
+   */
   @GetMapping
   @Access(scope = AccessScope.BRANCH, permission = "purchasing.view")
   public ApiResponse<Page<GoodsReceiptView>> list(
       @RequestParam(required = false) UUID supplierUid,
+      @RequestParam(defaultValue = "false") boolean recent,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) Integer limit) {
     return ApiResponse.ok(
-        goodsReceipts.list(supplierUid, Pages.of(cursor, limit)), "Goods receipts retrieved");
+        goodsReceipts.list(supplierUid, recent, from, to, Pages.of(cursor, limit)),
+        "Goods receipts retrieved");
   }
 
   @GetMapping("/{goodsReceiptUid}")
   @Access(scope = AccessScope.BRANCH, permission = "purchasing.view")
   public ApiResponse<GoodsReceiptView> get(@PathVariable UUID goodsReceiptUid) {
-    return ApiResponse.ok(
+    GoodsReceiptView receipt =
         goodsReceipts
             .find(goodsReceiptUid)
             .orElseThrow(
-                () -> Refusal.notFound("goods_receipt_not_found", "No such goods receipt.")),
+                () -> Refusal.notFound("goods_receipt_not_found", "No such goods receipt."));
+    // Named here only, not in the list: a name costs a round trip.
+    return ApiResponse.ok(
+        receipt.receivedBy(
+            people.displayNames(List.of(receipt.createdBy())).get(receipt.createdBy())),
         "Goods receipt retrieved");
   }
 

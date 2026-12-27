@@ -4262,6 +4262,33 @@
         },
         "type" : "object"
       },
+      "ApiResponsePageSupplierPriceView" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageSupplierPriceView"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponsePageSupplierReturnView" : {
         "properties" : {
           "code" : {
@@ -5592,6 +5619,33 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/SupplierPaymentView"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Warning"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseSupplierPriceView" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SupplierPriceView"
           },
           "message" : {
             "type" : "string"
@@ -8519,6 +8573,9 @@
           "createdBy" : {
             "type" : "string"
           },
+          "createdByName" : {
+            "type" : "string"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -10842,6 +10899,27 @@
         },
         "type" : "object"
       },
+      "PageSupplierPriceView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SupplierPriceView"
+            },
+            "type" : "array"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalCapped" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "PageSupplierReturnView" : {
         "properties" : {
           "items" : {
@@ -12688,6 +12766,10 @@
           },
           "noCost" : {
             "type" : "boolean"
+          },
+          "orderedQuantity" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "productName" : {
             "type" : "string"
@@ -15356,6 +15438,50 @@
           },
           "uid" : {
             "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SupplierPriceRequest" : {
+        "properties" : {
+          "unitCost" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "SupplierPriceView" : {
+        "properties" : {
+          "packSize" : {
+            "type" : "string"
+          },
+          "productName" : {
+            "type" : "string"
+          },
+          "productUid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sku" : {
+            "type" : "string"
+          },
+          "supplierUid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "uid" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "unitCost" : {
+            "type" : "number"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
             "type" : "string"
           }
         },
@@ -22996,6 +23122,30 @@
           "required" : false,
           "schema" : {
             "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "recent",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
             "type" : "string"
           }
         }, {
@@ -32340,6 +32490,30 @@
           }
         }, {
           "in" : "query",
+          "name" : "recent",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
           "name" : "cursor",
           "required" : false,
           "schema" : {
@@ -38257,6 +38431,232 @@
         },
         "tags" : [ "import-handler" ],
         "x-permission" : "partners.manage",
+        "x-scope" : "TENANT"
+      }
+    },
+    "/api/v1/suppliers/{supplierUid}/prices" : {
+      "get" : {
+        "description" : "**Access:** scope TENANT; permission `purchasing.view`.",
+        "operationId" : "SupplierPriceHandler_list",
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/tenant"
+        }, {
+          "in" : "path",
+          "name" : "supplierUid",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "productUid",
+          "required" : false,
+          "schema" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageSupplierPriceView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No valid session (`unauthenticated`)."
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Problem"
+          }
+        },
+        "tags" : [ "supplier-price-handler" ],
+        "x-permission" : "purchasing.view",
+        "x-scope" : "TENANT"
+      }
+    },
+    "/api/v1/suppliers/{supplierUid}/prices/{productUid}" : {
+      "delete" : {
+        "description" : "**Access:** scope TENANT; permission `purchasing.manage`.",
+        "operationId" : "SupplierPriceHandler_remove",
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/tenant"
+        }, {
+          "$ref" : "#/components/parameters/approval"
+        }, {
+          "in" : "path",
+          "name" : "supplierUid",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "productUid",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No valid session (`unauthenticated`)."
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Problem"
+          }
+        },
+        "tags" : [ "supplier-price-handler" ],
+        "x-permission" : "purchasing.manage",
+        "x-scope" : "TENANT"
+      },
+      "put" : {
+        "description" : "**Access:** scope TENANT; permission `purchasing.manage`.",
+        "operationId" : "SupplierPriceHandler_set",
+        "parameters" : [ {
+          "$ref" : "#/components/parameters/tenant"
+        }, {
+          "$ref" : "#/components/parameters/approval"
+        }, {
+          "in" : "path",
+          "name" : "supplierUid",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "productUid",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SupplierPriceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSupplierPriceView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No valid session (`unauthenticated`)."
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not allowed: the permission, tenant or branch (`forbidden`…)."
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Problem"
+          }
+        },
+        "tags" : [ "supplier-price-handler" ],
+        "x-permission" : "purchasing.manage",
         "x-scope" : "TENANT"
       }
     },

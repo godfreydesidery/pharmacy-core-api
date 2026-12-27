@@ -61,6 +61,7 @@ class ReorderSuggestionsImpl implements ReorderSuggestions {
     Map<UUID, Integer> onHand = inputs.onHand(uids);
     Map<UUID, Integer> onOrder = onOrder(branch);
     Map<UUID, LastReceipt> last = lastReceipts();
+    Map<PricedBy, BigDecimal> listed = supplierPrices();
     Map<UUID, Integer> leadTimes = new HashMap<>();
 
     Map<UUID, List<Suggestion>> bySupplier = new LinkedHashMap<>();
@@ -91,11 +92,16 @@ class ReorderSuggestionsImpl implements ReorderSuggestions {
       }
       int multiple = Math.max(1, product.orderMultiple());
       int suggested = ((need + multiple - 1) / multiple) * multiple;
+      // The supplier's own price list first, then what the last goods cost, then the cost price.
+      BigDecimal agreed =
+          supplier == null ? null : listed.get(new PricedBy(supplier, product.uid()));
       BigDecimal cost =
           Amounts.money(
-              receipt != null && receipt.baseUnitCost() != null
-                  ? receipt.baseUnitCost()
-                  : product.costPrice() == null ? BigDecimal.ZERO : product.costPrice());
+              agreed != null
+                  ? agreed
+                  : receipt != null && receipt.baseUnitCost() != null
+                      ? receipt.baseUnitCost()
+                      : product.costPrice() == null ? BigDecimal.ZERO : product.costPrice());
       if (supplier != null) {
         supplierNames.put(supplier, receipt.supplierName());
       }
@@ -225,6 +231,22 @@ class ReorderSuggestionsImpl implements ReorderSuggestions {
         });
     return out;
   }
+
+  /** What each supplier's price list says, for the whole pharmacy. */
+  private Map<PricedBy, BigDecimal> supplierPrices() {
+    Map<PricedBy, BigDecimal> out = new HashMap<>();
+    jdbc.query(
+        "select supplier_uid, product_uid, unit_cost from purchasing.supplier_prices",
+        r -> {
+          out.put(
+              new PricedBy(
+                  r.getObject("supplier_uid", UUID.class), r.getObject("product_uid", UUID.class)),
+              r.getBigDecimal("unit_cost"));
+        });
+    return out;
+  }
+
+  private record PricedBy(UUID supplierUid, UUID productUid) {}
 
   private record LastReceipt(UUID supplierUid, String supplierName, BigDecimal baseUnitCost) {}
 }

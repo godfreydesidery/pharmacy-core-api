@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +44,10 @@ public class PurchaseOrderHandler {
   private final UserAdministration people;
   private final CatalogueService catalogue;
 
+  /**
+   * {@code recent=true} is the everyday list: no cancelled order, and none received in full over 12
+   * hours ago. {@code from} and {@code to} are the days the orders were made.
+   */
   @GetMapping
   @Access(scope = AccessScope.BRANCH, permission = "purchasing.view")
   public ApiResponse<Page<PurchaseOrderView>> list(
@@ -50,6 +55,9 @@ public class PurchaseOrderHandler {
       @RequestParam(required = false) UUID supplierUid,
       @RequestParam(defaultValue = "false") boolean awaitingGoods,
       @RequestParam(required = false) String q,
+      @RequestParam(defaultValue = "false") boolean recent,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) Integer limit) {
     PurchaseOrderStatus orderStatus =
@@ -58,7 +66,8 @@ public class PurchaseOrderHandler {
             : Checks.oneOf(PurchaseOrderStatus.class, status, "status");
     // Without names and pack sizes: the list shows neither, and looking them up costs round trips.
     return ApiResponse.ok(
-        purchaseOrders.list(orderStatus, supplierUid, awaitingGoods, q, Pages.of(cursor, limit)),
+        purchaseOrders.list(
+            orderStatus, supplierUid, awaitingGoods, q, recent, from, to, Pages.of(cursor, limit)),
         "Purchase orders retrieved");
   }
 

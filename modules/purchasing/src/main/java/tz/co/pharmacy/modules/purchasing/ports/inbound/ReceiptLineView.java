@@ -22,4 +22,6 @@ public record ReceiptLineView(
     /* {@code lineTotal} in the base currency, converted once: the value the stock comes in at. */
     BigDecimal baseValue,
     List<String> serialNumbers,
-    boolean noCost) {}
+    boolean noCost,
+    /* What the receipt's order asked for of the product; null without one and on a list. */
+    Integer orderedQuantity) {}
